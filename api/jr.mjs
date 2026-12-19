@@ -573,6 +573,24 @@ function makeAchPopupContainers(origin, uid, uname, unlockedList, passInfo) {
   return extras;
 }
 
+function sanitizeV2Components(list) {
+  const seen = new Set();
+  const walk = (arr) => (arr || []).filter(Boolean).map((c) => {
+    const out = { ...c };
+    if (typeof out.custom_id === 'string') {
+      let cid = out.custom_id.slice(0, 94);
+      let n = 1;
+      while (seen.has(cid)) { cid = `${out.custom_id.slice(0, 90)}:u${n++}`; }
+      seen.add(cid);
+      out.custom_id = cid;
+    }
+    if (typeof out.label === 'string' && out.label.length > 80) out.label = out.label.slice(0, 80);
+    if (Array.isArray(out.components)) out.components = walk(out.components);
+    return out;
+  });
+  return walk(list);
+}
+
 function buildV2Data({ text, title, image, components = [], extras = [], ephemeral = false }) {
   const v2 = [];
   if (image) v2.push({ type: 12, items: [{ media: { url: image } }] });
@@ -581,7 +599,7 @@ function buildV2Data({ text, title, image, components = [], extras = [], ephemer
   for (const row of components) if (row) v2.push(row);
   for (const ex of extras) if (ex) v2.push(ex);
   if (!v2.length) v2.push({ type: 10, content: 'ok' });
-  return { flags: V2_FLAG | (ephemeral ? 64 : 0), components: v2 };
+  return { flags: V2_FLAG | (ephemeral ? 64 : 0), components: sanitizeV2Components(v2) };
 }
 
 function reply(text, opts = {}) {
@@ -1068,15 +1086,15 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
     return b;
   };
 
-  // Top Tab Bar (Cat Bot style!)
+  // Top Tab Bar (unique :tab suffix so it never collides with Refresh or pagination!)
   const topRow = {
     type: 1,
     components: [
-      mkBtn('Zoo', `iv:${viewerId}:${targetId}:zoo:0`, safeTab === 'zoo', 'mf_common'),
-      mkBtn('Rat Pass', `iv:${viewerId}:${targetId}:pass:0`, safeTab === 'pass', 'mf_pass'),
-      mkBtn('Achievements', `iv:${viewerId}:${targetId}:ach:0`, safeTab === 'ach', 'mf_trophy'),
-      mkBtn('Items', `iv:${viewerId}:${targetId}:items:0`, safeTab === 'items', 'mf_crate'),
-      mkBtn('Stats', `iv:${viewerId}:${targetId}:stats:0`, safeTab === 'stats', 'mf_stats'),
+      mkBtn('Zoo', `iv:${viewerId}:${targetId}:zoo:0:tab`, safeTab === 'zoo', 'mf_common'),
+      mkBtn('Rat Pass', `iv:${viewerId}:${targetId}:pass:0:tab`, safeTab === 'pass', 'mf_pass'),
+      mkBtn('Achievements', `iv:${viewerId}:${targetId}:ach:0:tab`, safeTab === 'ach', 'mf_trophy'),
+      mkBtn('Items', `iv:${viewerId}:${targetId}:items:0:tab`, safeTab === 'items', 'mf_crate'),
+      mkBtn('Stats', `iv:${viewerId}:${targetId}:stats:0:tab`, safeTab === 'stats', 'mf_stats'),
     ],
   };
 
@@ -1084,7 +1102,7 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
   if (notice) containerKids.push({ type: 10, content: `> ${notice}` });
 
   const bottomBtns = [
-    { type: 2, style: 1, label: 'Refresh', custom_id: `iv:${viewerId}:${targetId}:${safeTab}:${page}` },
+    { type: 2, style: 1, label: 'Refresh', custom_id: `iv:${viewerId}:${targetId}:${safeTab}:${page}:ref` },
   ];
 
   if (safeTab === 'zoo') {
@@ -1131,7 +1149,7 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
 
     containerKids.push({ type: 10, content: `${header}\n\n${gridText}` });
     const innerBtns = [
-      { type: 2, style: 2, label: 'Stats', custom_id: `iv:${viewerId}:${targetId}:stats:0` },
+      { type: 2, style: 2, label: 'Stats', custom_id: `iv:${viewerId}:${targetId}:stats:0:in` },
       { type: 2, style: 2, label: 'Leaderboard', custom_id: `cv:board:${targetId}:0` },
     ];
     if (isOwner && dupeCount > 0) {
@@ -1141,9 +1159,9 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
 
     if (maxPage > 0) {
       bottomBtns.push(
-        { type: 2, style: 2, label: '◀ Prev', custom_id: `iv:${viewerId}:${targetId}:zoo:${Math.max(0, p - 1)}`, disabled: p <= 0 },
+        { type: 2, style: 2, label: '◀ Prev', custom_id: `iv:${viewerId}:${targetId}:zoo:${Math.max(0, p - 1)}:prev`, disabled: p <= 0 },
         { type: 2, style: 2, label: `${p + 1}/${maxPage + 1}`, custom_id: `iv:${viewerId}:${targetId}:zoo:${p}:noop`, disabled: true },
-        { type: 2, style: 2, label: 'Next ▶', custom_id: `iv:${viewerId}:${targetId}:zoo:${Math.min(maxPage, p + 1)}`, disabled: p >= maxPage },
+        { type: 2, style: 2, label: 'Next ▶', custom_id: `iv:${viewerId}:${targetId}:zoo:${Math.min(maxPage, p + 1)}:next`, disabled: p >= maxPage },
       );
     }
   } else if (safeTab === 'pass') {
@@ -1192,9 +1210,9 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
       content: `## ${emTxt(emMap, 'mf_trophy', '🏆')} ${user.username || 'member'}'s Achievements (${haveAch.size}/${ACHIEVEMENTS.length})\nSecret found: **${hiddenFound}/6**\n\n${lines}`,
     });
     bottomBtns.push(
-      { type: 2, style: 2, label: '◀ Prev', custom_id: `iv:${viewerId}:${targetId}:ach:${Math.max(0, p - 1)}`, disabled: p <= 0 },
+      { type: 2, style: 2, label: '◀ Prev', custom_id: `iv:${viewerId}:${targetId}:ach:${Math.max(0, p - 1)}:prev`, disabled: p <= 0 },
       { type: 2, style: 2, label: `${p + 1}/${maxPage + 1}`, custom_id: `iv:${viewerId}:${targetId}:ach:${p}:noop`, disabled: true },
-      { type: 2, style: 2, label: 'Next ▶', custom_id: `iv:${viewerId}:${targetId}:ach:${Math.min(maxPage, p + 1)}`, disabled: p >= maxPage },
+      { type: 2, style: 2, label: 'Next ▶', custom_id: `iv:${viewerId}:${targetId}:ach:${Math.min(maxPage, p + 1)}:next`, disabled: p >= maxPage },
     );
   } else if (safeTab === 'stats') {
     const discovered = (allSpecies || []).filter((s) => ownedMap[s.id]).length;
@@ -1248,11 +1266,11 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
 
   return {
     flags: V2_FLAG,
-    components: [
+    components: sanitizeV2Components([
       topRow,
       { type: 17, components: containerKids },
       { type: 1, components: bottomBtns },
-    ],
+    ]),
   };
 }
 
@@ -1322,10 +1340,10 @@ function buildHelpPayload(viewerId, tab = 'start') {
 
   return {
     flags: V2_FLAG,
-    components: [
+    components: sanitizeV2Components([
       { type: 1, components: tabs.map((t) => ({ type: 2, style: t.id === safe ? 1 : 2, label: t.label, custom_id: `hlp:${viewerId}:${t.id}` })) },
       { type: 17, components: [{ type: 10, content: bodies[safe] }] },
-    ],
+    ]),
   };
 }
 
@@ -1377,7 +1395,7 @@ async function renderShopPayload(origin, uid, cat = 'gear', page = 0, notice = '
 
   const components = [{
     type: 1,
-    components: catTabs.map((t) => ({ type: 2, style: t.id === safeCat ? 1 : 2, label: t.label, custom_id: `sh:${uid}:${t.id}:0` })),
+    components: catTabs.map((t) => ({ type: 2, style: t.id === safeCat ? 1 : 2, label: t.label, custom_id: `sh:${uid}:${t.id}:0:tab` })),
   }];
 
   if (slice.length) {
@@ -1394,9 +1412,9 @@ async function renderShopPayload(origin, uid, cat = 'gear', page = 0, notice = '
   components.push({
     type: 1,
     components: [
-      { type: 2, style: 2, label: '◀ Prev', custom_id: `sh:${uid}:${safeCat}:${Math.max(0, p - 1)}`, disabled: p <= 0 },
+      { type: 2, style: 2, label: '◀ Prev', custom_id: `sh:${uid}:${safeCat}:${Math.max(0, p - 1)}:prev`, disabled: p <= 0 },
       { type: 2, style: 2, label: `Page ${p + 1}/${maxPage + 1}`, custom_id: `sh:${uid}:${safeCat}:${p}:noop`, disabled: true },
-      { type: 2, style: 2, label: 'Next ▶', custom_id: `sh:${uid}:${safeCat}:${Math.min(maxPage, p + 1)}`, disabled: p >= maxPage },
+      { type: 2, style: 2, label: 'Next ▶', custom_id: `sh:${uid}:${safeCat}:${Math.min(maxPage, p + 1)}:next`, disabled: p >= maxPage },
     ],
   });
 
@@ -2535,7 +2553,7 @@ async function handleInteraction(ix, origin) {
         if (waiting) {
           lines.push(`${emTxt(emMap, 'mf_timer', '⏱️')} **A wild ${waiting.species_name} is waiting right now in <#${waiting.channel_id}>!** (spawned ${timeAgo(waiting.spawned_at)})`);
         } else {
-          lines.push(`No wild rodent waiting right now${chId ? ` in <#${chId}>` : ''}. Next spawn checks every 20m!`);
+          lines.push(`No wild rodent waiting right now${chId ? ` in <#${chId}>` : ''}. Next spawn drops every 12-15m!`);
         }
         if (lastCaught) {
           lines.push(`\nLast catch: **${lastCaught.species_name}** (${lastCaught.tier.toUpperCase()}) caught by **${lastCaught.caught_by_name || lastCaught.caught_by}** in **${fmtMs(lastCaught.catch_ms)}** (${timeAgo(lastCaught.caught_at)})`);
@@ -3097,7 +3115,7 @@ async function deliverDeferred(ix, result) {
       });
       if (r.ok) return;
     }
-    const payload = { flags: result.data?.flags || V2_FLAG, components: result.data?.components || [] };
+    const payload = { flags: V2_FLAG, components: sanitizeV2Components(result.data?.components || []) };
     const r = await fetch(`${base}/messages/@original?with_components=true`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
