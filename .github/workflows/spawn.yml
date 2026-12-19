@@ -2,13 +2,13 @@ name: Auto Spawn Wild Rodents
 
 on:
   schedule:
-    - cron: '*/20 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 jobs:
   ping-spawn:
     runs-on: ubuntu-latest
     steps:
-      - name: Trigger Eutychus Jr. Wild Rodent Spawn
+      - name: Check Eutychus Jr. Spawn Timer
         run: |
           curl -fsS "https://eutychus-jr.vercel.app/api/jr?spawn=${{ secrets.JR_SETUP_SECRET }}"
