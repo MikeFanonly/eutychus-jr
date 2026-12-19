@@ -549,17 +549,42 @@ async function saveUser(uid, patch) {
   await sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, { method: 'PATCH', body: patch });
 }
 
-async function getMeta(key, fallback) {
+const _cache = new Map();
+function cacheGet(k) {
+  const hit = _cache.get(k);
+  if (hit && hit.exp > Date.now()) return hit.v;
+  return null;
+}
+function cacheSet(k, v, ttlMs) {
+  _cache.set(k, { v, exp: Date.now() + ttlMs });
+  return v;
+}
+
+async function getMeta(key, fallback, ttlMs = 0) {
+  if (ttlMs > 0) {
+    const hit = cacheGet(`meta:${key}`);
+    if (hit !== null) return hit;
+  }
   const rows = await sb(`economy_meta?key=eq.${encodeURIComponent(key)}&select=val`);
-  return rows && rows[0] ? rows[0].val : fallback;
+  const val = rows && rows[0] ? rows[0].val : fallback;
+  if (ttlMs > 0) cacheSet(`meta:${key}`, val, ttlMs);
+  return val;
 }
 
 async function setMeta(key, val) {
+  _cache.delete(`meta:${key}`);
   await sb('economy_meta', {
     method: 'POST',
     prefer: 'resolution=merge-duplicates',
     body: { key, val, updated_at: new Date().toISOString() },
   });
+}
+
+async function getSpeciesAll() {
+  const hit = cacheGet('rodent_species');
+  if (hit) return hit;
+  const rows = await sb('rodent_species?enabled=eq.true&select=*');
+  return cacheSet('rodent_species', rows || [], 60000);
 }
 
 async function logModCase(row) {
@@ -586,7 +611,7 @@ function reply(text, { title, color = 0xd97706, components = [], ephemeral = fal
   if (image) embed.image = { url: image };
   const data = { flags: ephemeral ? 64 : 0, embeds: [embed], components };
   if (content) data.content = content;
-  return Response.json({ type: 4, data });
+  return { type: 4, data };
 }
 
 function updateMsg(text, { title, color = 0xd97706, components = [], content, image } = {}) {
@@ -596,7 +621,7 @@ function updateMsg(text, { title, color = 0xd97706, components = [], content, im
   if (image) embed.image = { url: image };
   const data = { embeds: [embed], components };
   if (content !== undefined) data.content = content;
-  return Response.json({ type: 7, data });
+  return { type: 7, data };
 }
 
 const stashBtn = (uid) => [{
@@ -776,12 +801,12 @@ async function grantRodentToUser(uid, uname, species, { catchMs = null, imageUrl
 }
 
 // ===== PAGINATED /SHOP BUILDER =====
-async function renderShopPayload(uid, cat = 'gear', page = 0, notice = '') {
+async function renderShopPayload(origin, uid, cat = 'gear', page = 0, notice = '', preUser = null) {
   const safeCat = ['gear', 'rodent', 'blackmarket', 'roles'].includes(cat) ? cat : 'gear';
   const [items, user, crown] = await Promise.all([
     sb(`shop_items?enabled=eq.true&category=eq.${encodeURIComponent(safeCat)}&order=sort_order.asc,price.asc`),
-    getUser(uid),
-    getMeta('crown', { holder_id: null, holder_name: null, price: 2000 }),
+    preUser ? Promise.resolve(preUser) : getUser(uid),
+    getMeta('crown', { holder_id: null, holder_name: null, price: 2000 }, 15000),
   ]);
 
   const list = items || [];
@@ -860,18 +885,19 @@ async function renderShopPayload(uid, cat = 'gear', page = 0, notice = '') {
       title: `shop — ${catTabs.find((t) => t.id === safeCat).label.toLowerCase()}`,
       description: header + lines,
       color: safeCat === 'blackmarket' ? 0x18181b : 0xd97706,
+      image: { url: animUrl(origin, { anim: 'shopview', cat: safeCat, w: String(user.wallet || 0), pg: String(p + 1), mp: String(maxPage + 1) }) },
     }],
     components,
   };
 }
 
 // ===== PAGINATED /INV & /ZOO BUILDER =====
-async function renderInvPayload(viewerId, targetId, tab = 'items', page = 0, notice = '') {
+async function renderInvPayload(origin, viewerId, targetId, tab = 'items', page = 0, notice = '', preUser = null) {
   const safeTab = ['items', 'zoo', 'ach'].includes(tab) ? tab : 'items';
   const [user, ownedRows, allSpecies] = await Promise.all([
-    getUser(targetId),
-    sb(`user_rodents?user_id=eq.${encodeURIComponent(targetId)}&select=*`),
-    sb('rodent_species?enabled=eq.true&select=*'),
+    preUser ? Promise.resolve(preUser) : getUser(targetId),
+    safeTab === 'zoo' ? sb(`user_rodents?user_id=eq.${encodeURIComponent(targetId)}&select=*`) : Promise.resolve([]),
+    safeTab === 'zoo' ? getSpeciesAll() : Promise.resolve([]),
   ]);
 
   const isOwner = viewerId === targetId;
@@ -916,11 +942,15 @@ async function renderInvPayload(viewerId, targetId, tab = 'items', page = 0, not
       });
     }
 
+    const gearTotal = Number(user.padlocks || 0) + Number(user.lucky_crumbs || 0) + Number(user.fake_alibis || 0) + Number(user.bolt_cutters || 0) + Number(user.loaded_dice || 0) + Number(user.tax_dodges || 0);
+    const crateTotal = Number(bag.mystery_crate || 0) + Number(bag.golden_crate || 0);
+    const lureTotal = Number(bag.cheese_lure || 0) + Number(bag.rodent_rain || 0);
     return {
       embeds: [{
         title: `${user.username || 'member'} — inventory`,
-        description: `${noticeLine}wallet: **${chips(user.wallet)}** | vault: **${num(user.vault)} / ${num(user.vault_cap)}**\n\n**passive gear**\n${gearLines.join('\n')}\n\n**crates & lures**\n${usableTxt}`,
-        color: 0xd97706,
+        description: `${noticeLine}**passive gear**\n${gearLines.join('\n')}\n\n**crates & lures**\n${usableTxt}`,
+        color: Number(user.karma || 0) <= -5 ? 0xa855f7 : 0xd97706,
+        image: { url: animUrl(origin, { anim: 'inv', tab: 'items', n: user.username || 'member', dark: Number(user.karma || 0) <= -5 ? '1' : '0', w: String(user.wallet || 0), v: String(user.vault || 0), gr: String(gearTotal), cr: String(crateTotal), lu: String(lureTotal) }) },
       }],
       components,
     };
@@ -934,6 +964,7 @@ async function renderInvPayload(viewerId, targetId, tab = 'items', page = 0, not
         title: `${user.username || 'member'} — achievements (${have.size}/${ACHIEVEMENTS.length})`,
         description: `${noticeLine}${lines}`,
         color: 0x15803d,
+        image: { url: animUrl(origin, { anim: 'inv', tab: 'ach', n: user.username || 'member', dark: Number(user.karma || 0) <= -5 ? '1' : '0', u: String(have.size), t2: String(ACHIEVEMENTS.length) }) },
       }],
       components: [tabRow],
     };
@@ -981,8 +1012,9 @@ async function renderInvPayload(viewerId, targetId, tab = 'items', page = 0, not
   return {
     embeds: [{
       title: `${user.username || 'member'} — rodent zoo`,
-      description: `${noticeLine}${statsLine}\n\n${lines}`,
+      description: `${noticeLine}${lines}`,
       color: 0x0284c7,
+      image: { url: animUrl(origin, { anim: 'inv', tab: 'zoo', n: user.username || 'member', dark: Number(user.karma || 0) <= -5 ? '1' : '0', disc: String(discoveredCount), tot: String(sorted.length), cat: String(user.total_catches || 0), sc: String(zooScore), fast: fmtMs(user.fastest_catch_ms) }) },
     }],
     components: [tabRow, { type: 1, components: navBtns }],
   };
@@ -1165,17 +1197,8 @@ export async function GET(request) {
   return Response.json({ ok: res.ok, count: Array.isArray(data) ? data.length : 0, data });
 }
 
-export async function POST(request) {
-  const rawBuf = Buffer.from(await request.arrayBuffer());
-  const sig = request.headers.get('x-signature-ed25519');
-  const ts = request.headers.get('x-signature-timestamp');
+async function handleInteraction(ix, origin) {
 
-  if (!verifySig(rawBuf, sig, ts)) return new Response('bad signature', { status: 401 });
-
-  const ix = JSON.parse(rawBuf.toString('utf8'));
-  if (ix.type === 1) return Response.json({ type: 1 });
-
-  const origin = new URL(request.url).origin;
   const dUser = ix.member?.user || ix.user;
   const uid = dUser.id;
   const uname = dUser.global_name || dUser.username;
@@ -1231,7 +1254,7 @@ export async function POST(request) {
       if (action === 'sh') {
         const [, ownerId, cat, page] = parts;
         if (ownerId !== uid) return reply('open your own `/shop` to browse.', { color: 0xe11d48, ephemeral: true });
-        return Response.json({ type: 7, data: await renderShopPayload(uid, cat, Number(page || 0)) });
+        return { type: 7, data: await renderShopPayload(origin, uid, cat, Number(page || 0)) };
       }
 
       // 3. PAGINATED SHOP BUY BUTTON
@@ -1312,14 +1335,14 @@ export async function POST(request) {
           notice = `bought ${item.name} (-${chips(price)})`;
         }
 
-        return Response.json({ type: 7, data: await renderShopPayload(uid, cat, Number(page || 0), notice) });
+        return { type: 7, data: await renderShopPayload(origin, uid, cat, Number(page || 0), notice) };
       }
 
       // 4. PAGINATED INVENTORY / ZOO / ACHIEVEMENTS
       if (action === 'iv') {
         const [, viewerId, targetId, tab, page] = parts;
         if (viewerId !== uid) return reply('run `/inv` or `/zoo` yourself.', { color: 0xe11d48, ephemeral: true });
-        return Response.json({ type: 7, data: await renderInvPayload(viewerId, targetId, tab, Number(page || 0)) });
+        return { type: 7, data: await renderInvPayload(origin, viewerId, targetId, tab, Number(page || 0)) };
       }
 
       // 5. USE INVENTORY ITEM (Lure, Rain, Crates)
@@ -1341,10 +1364,10 @@ export async function POST(request) {
           for (let i = 0; i < count; i++) {
             await spawnWildRodent(origin, targetCh).catch(() => {});
           }
-          return Response.json({
+          return {
             type: 7,
-            data: await renderInvPayload(uid, uid, 'items', 0, `dropped ${count} wild rodent${count > 1 ? 's' : ''} in <#${targetCh}>!`),
-          });
+            data: await renderInvPayload(origin, uid, uid, 'items', 0, `dropped ${count} wild rodent${count > 1 ? 's' : ''} in <#${targetCh}>!`),
+          };
         }
 
         if (itemKey === 'mystery_crate' || itemKey === 'golden_crate') {
@@ -1354,19 +1377,19 @@ export async function POST(request) {
           if (itemKey === 'mystery_crate' && Math.random() < 0.25) {
             const jackpot = rand(750, 1400);
             await saveUser(uid, { wallet: Number(user.wallet) + jackpot });
-            return Response.json({
+            return {
               type: 7,
-              data: await renderInvPayload(uid, uid, 'items', 0, `opened Burrow Crate -> chip stash +${chips(jackpot)}!`),
-            });
+              data: await renderInvPayload(origin, uid, uid, 'items', 0, `opened Burrow Crate -> chip stash +${chips(jackpot)}!`),
+            };
           }
           const rolled = rollTier(minTier).tier;
           const pool = (allSpecies || []).filter((s) => s.tier === rolled);
           const chosen = pool.length ? pick(pool) : pick(allSpecies || []);
           const res = await grantRodentToUser(uid, uname, chosen, {});
-          return Response.json({
+          return {
             type: 7,
-            data: await renderInvPayload(uid, uid, 'items', 0, `opened crate -> pulled [${chosen.tier.toUpperCase()}] ${chosen.name}${res.isNew ? ' (NEW!)' : ''}!`),
-          });
+            data: await renderInvPayload(origin, uid, uid, 'items', 0, `opened crate -> pulled [${chosen.tier.toUpperCase()}] ${chosen.name}${res.isNew ? ' (NEW!)' : ''}!`),
+          };
         }
       }
 
@@ -1391,16 +1414,16 @@ export async function POST(request) {
           sb(`user_rodents?user_id=eq.${encodeURIComponent(uid)}&count=gt.1`, { method: 'PATCH', body: { count: 1 } }),
           saveUser(uid, { wallet: Number(user.wallet) + earned }),
         ]);
-        return Response.json({
+        return {
           type: 7,
-          data: await renderInvPayload(uid, uid, 'zoo', 0, `sold ${soldCount} dupes for +${chips(earned)} (kept 1 of every species)`),
-        });
+          data: await renderInvPayload(origin, uid, uid, 'zoo', 0, `sold ${soldCount} dupes for +${chips(earned)} (kept 1 of every species)`),
+        };
       }
 
       // 7. EXISTING CARD & GAME BUTTONS
       if (action === 'cv') {
         const [, view, targetId, avHash] = parts;
-        return Response.json({ type: 7, data: buildCardMessage(origin, view, targetId || uid, '', avHash || '0') });
+        return { type: 7, data: buildCardMessage(origin, view, targetId || uid, '', avHash || '0') };
       }
 
       if (action === 'mkt') {
@@ -1455,23 +1478,23 @@ export async function POST(request) {
             sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { status: 'done' } }),
             saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 1, cd_fun: new Date().toISOString() }),
           ]);
-          return updateMsg(`cashed out **+${chips(pay)}** after ${safeCount} digs. wallet: **${chips(Number(user.wallet) + pay)}**`, { title: 'garden dig', color: 0x15803d, components: digComponents(gameId, st, true) });
+          return updateMsg(`cashed out **+${chips(pay)}** | wallet: **${chips(Number(user.wallet) + pay)}**`, { color: 0x15803d, image: animUrl(origin, { anim: 'dig', o: st.opened.join(','), r: st.rocks.join(','), done: '1', pot: String(pay) }), components: digComponents(gameId, st, true) });
         }
         const idx = Number(parts[2]);
         if (st.opened.includes(idx)) return reply('already dug.', { color: 0x71717a, ephemeral: true });
         st.opened.push(idx);
         if (st.rocks.includes(idx)) {
           await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { cd_fun: new Date().toISOString() })]);
-          return updateMsg(`hit a rock on plot ${idx + 1}. dropped the basket.`, { title: 'garden dig', color: 0xe11d48, components: digComponents(gameId, st, true) });
+          return updateMsg(`hit a rock on plot ${idx + 1}.`, { color: 0xe11d48, image: animUrl(origin, { anim: 'dig', o: st.opened.join(','), r: st.rocks.join(','), done: '1', pot: '0' }), components: digComponents(gameId, st, true) });
         }
         const safeCount = st.opened.length, pot = DIG_REWARDS[Math.min(7, safeCount)];
         if (safeCount >= 7) {
           const pay = Number(user.karma) >= 5 ? Math.round(pot * 1.1) : pot;
           await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 2, cd_fun: new Date().toISOString() })]);
-          return updateMsg(`cleared all 7 cheese plots. **+${chips(pay)}** | wallet: **${chips(Number(user.wallet) + pay)}**`, { title: 'garden dig', color: 0x15803d, components: digComponents(gameId, st, true) });
+          return updateMsg(`full clear! **+${chips(pay)}** | wallet: **${chips(Number(user.wallet) + pay)}**`, { color: 0x15803d, image: animUrl(origin, { anim: 'dig', o: st.opened.join(','), r: st.rocks.join(','), done: '1', pot: String(pay) }), components: digComponents(gameId, st, true) });
         }
         await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st } });
-        return updateMsg(`basket: **${chips(pot)}** (${safeCount}/7 safe, 2 rocks hidden).`, { title: 'garden dig', color: 0xd97706, components: digComponents(gameId, st, false) });
+        return updateMsg(`basket: **${chips(pot)}** (${safeCount}/7 safe)`, { color: 0xd97706, image: animUrl(origin, { anim: 'dig', o: st.opened.join(','), done: '0', pot: String(pot) }), components: digComponents(gameId, st, false) });
       }
 
       if (action === 'hag') {
@@ -1484,7 +1507,7 @@ export async function POST(request) {
         if (move === 'take') {
           const pay = Number(user.karma) >= 5 ? Math.round(st.offer * 1.1) : st.offer;
           await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 1, cd_fun: new Date().toISOString() })]);
-          return updateMsg(`sold for **+${chips(pay)}** | wallet: **${chips(Number(user.wallet) + pay)}**`, { title: 'market stall', color: 0x15803d, components: stashBtn(uid) });
+          return updateMsg(`wallet: **${chips(Number(user.wallet) + pay)}**`, { color: 0x15803d, image: animUrl(origin, { anim: 'haggle', o: String(pay), p: String(st.patience), r: String(st.round), st: 'win' }), components: stashBtn(uid) });
         }
         let note = '';
         if (move === 'push') {
@@ -1500,17 +1523,17 @@ export async function POST(request) {
         st.round += 1;
         if (st.patience <= 0) {
           await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + 45, cd_fun: new Date().toISOString() })]);
-          return updateMsg('buyer walked away — sold scraps for **+45 chips**.', { title: 'market stall', color: 0xe11d48, components: [] });
+          return updateMsg('buyer walked — scraps sold for **+45 chips**.', { color: 0xe11d48, image: animUrl(origin, { anim: 'haggle', o: '45', p: '0', r: String(st.round), st: 'lose' }), components: [] });
         }
         if (st.round >= 4) {
           const pay = Number(user.karma) >= 5 ? Math.round(st.offer * 1.1) : st.offer;
           await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 2, cd_fun: new Date().toISOString() })]);
-          return updateMsg(`buyer caved. **+${chips(pay)}** | wallet: **${chips(Number(user.wallet) + pay)}**`, { title: 'market stall', color: 0x15803d, components: stashBtn(uid) });
+          return updateMsg(`buyer caved! wallet: **${chips(Number(user.wallet) + pay)}**`, { color: 0x15803d, image: animUrl(origin, { anim: 'haggle', o: String(pay), p: String(st.patience), r: '3', st: 'win' }), components: stashBtn(uid) });
         }
         await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st } });
-        return updateMsg(`${note}\n\noffer: **${chips(st.offer)}** | patience: **${st.patience}/3**`, {
-          title: `market stall (round ${st.round}/3)`,
+        return updateMsg(note, {
           color: 0xd97706,
+          image: animUrl(origin, { anim: 'haggle', o: String(st.offer), p: String(st.patience), r: String(st.round), st: 'play' }),
           components: [{ type: 1, components: [{ type: 2, style: 3, label: `accept (${st.offer})`, custom_id: `hag:${gameId}:take` }, { type: 2, style: 1, label: 'pitch quality', custom_id: `hag:${gameId}:pitch` }, { type: 2, style: 4, label: 'push higher', custom_id: `hag:${gameId}:push` }] }],
         });
       }
@@ -1526,9 +1549,9 @@ export async function POST(request) {
         if (st.picked.length < 3) {
           await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st } });
           const next = KITCHEN_STEPS[st.picked.length];
-          return updateMsg(`ticket: **${st.order.join(' + ')}**\npicked: ${st.picked.join(' + ')}\n\n${next.prompt}:`, {
-            title: 'cheese kitchen',
+          return updateMsg(`${next.prompt}:`, {
             color: 0xd97706,
+            image: animUrl(origin, { anim: 'kitchen', ord: st.order.join(','), pk: st.picked.join(',') }),
             components: [{ type: 1, components: next.opts.map((o) => ({ type: 2, style: 2, label: o, custom_id: `kit:${gameId}:${o}` })) }],
           });
         }
@@ -1538,7 +1561,7 @@ export async function POST(request) {
         const base = hits === 3 ? 340 : hits === 2 ? 170 : 60;
         const pay = Number(user.karma) >= 5 ? Math.round(base * 1.1) : base;
         await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + (hits === 3 ? 2 : 1), cd_fun: new Date().toISOString() })]);
-        return updateMsg(`served **${st.picked.join(' + ')}** (wanted ${st.order.join(' + ')}).\n**+${chips(pay)}** | wallet: **${chips(Number(user.wallet) + pay)}**`, { title: 'cheese kitchen', color: hits === 3 ? 0x15803d : 0xd97706, components: stashBtn(uid) });
+        return updateMsg(`wallet: **${chips(Number(user.wallet) + pay)}**`, { color: hits === 3 ? 0x15803d : 0xd97706, image: animUrl(origin, { anim: 'kitchen', ord: st.order.join(','), pk: st.picked.join(','), pay: String(pay) }), components: stashBtn(uid) });
       }
 
       if (action === 'cup') {
@@ -1621,13 +1644,14 @@ export async function POST(request) {
           }
           if (st.tries.length >= 4) {
             await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { karma: Number(user.karma) - 1, cd_dark: new Date().toISOString() })]);
-            return updateMsg(`${st.tries.map((t, i) => `${i + 1}. \`${t.guess}\` -> ${t.exact} exact, ${t.near} wrong spot`).join('\n')}\n\ncode was **${st.code.join('-')}**.`, { title: 'safe locked', color: 0xe11d48, components: [] });
+            return updateMsg(`code was **${st.code.join('-')}**.`, { color: 0xe11d48, image: animUrl(origin, { anim: 'safe', cur: st.code.join(','), left: '0', ex: '0', nr: '0', st: 'lose' }), components: [] });
           }
         }
         await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st } });
         const hist = st.tries.length ? st.tries.map((t, i) => `${i + 1}. \`${t.guess}\` -> **${t.exact}** exact, **${t.near}** wrong spot`).join('\n') : 'no attempts yet';
         const slots = [0, 1, 2].map((i) => (st.cur[i] ? `[ ${st.cur[i]} ]` : '[ _ ]')).join(' ');
-        return updateMsg(`3 unique digits from 1-4 (${4 - st.tries.length} left)\n\n${hist}\n\nkeypad: **${slots}**`, { title: 'safecrack', color: 0xa855f7, components: safeComponents(gameId, st, false) });
+        const lastTry = st.tries[st.tries.length - 1] || { exact: 0, near: 0 };
+        return updateMsg(hist, { color: 0xa855f7, image: animUrl(origin, { anim: 'safe', cur: st.cur.join(','), left: String(4 - st.tries.length), ex: String(lastTry.exact), nr: String(lastTry.near), st: 'play' }), components: safeComponents(gameId, st, false) });
       }
 
       if (action === 'bty') {
@@ -1750,7 +1774,7 @@ export async function POST(request) {
           if (Number(p1.wallet) < bet || Number(p2.wallet) < bet) return reply('someone cant cover the bet anymore.', { color: 0xe11d48, ephemeral: true });
           await Promise.all([saveUser(duel.p1_id, { wallet: Number(p1.wallet) - bet }), saveUser(duel.p2_id, { wallet: Number(p2.wallet) - bet }), sb(`economy_duels?id=eq.${encodeURIComponent(duelId)}`, { method: 'PATCH', body: { status: 'active', turn_id: duel.p2_id } })]);
           duel.status = 'active'; duel.turn_id = duel.p2_id;
-          return updateMsg(`pot: **${chips(bet * 2)}** | <@${duel.turn_id}> picks first:`, { title: 'mousetrap roulette', color: 0xf59e0b, components: duelBoardComponents(duel, false) });
+          return updateMsg(`<@${duel.turn_id}> picks first:`, { color: 0xf59e0b, image: animUrl(origin, { anim: 'duel', o: '', pot: String(bet * 2), tn: duel.p2_name, done: '0' }), components: duelBoardComponents(duel, false) });
         }
 
         if (action === 'dbox') {
@@ -1764,11 +1788,13 @@ export async function POST(request) {
             const winner = await getUser(otherId);
             await Promise.all([saveUser(otherId, { wallet: Number(winner.wallet) + bet * 2 }), sb(`economy_duels?id=eq.${encodeURIComponent(duelId)}`, { method: 'PATCH', body: { opened, status: 'done' } })]);
             duel.opened = opened;
-            return updateMsg(`SNAP on box ${idx + 1}. <@${otherId}> takes **${chips(bet * 2)}**.`, { title: 'mousetrap roulette', color: 0x22c55e, components: duelBoardComponents(duel, true) });
+            const winName = otherId === duel.p1_id ? duel.p1_name : duel.p2_name;
+            return updateMsg(`SNAP on box ${idx + 1}. <@${otherId}> takes **${chips(bet * 2)}**.`, { color: 0x22c55e, image: animUrl(origin, { anim: 'duel', o: opened.join(','), tr: String(duel.trap_idx), pot: String(bet * 2), tn: winName, done: '1' }), components: duelBoardComponents(duel, true) });
           }
           await sb(`economy_duels?id=eq.${encodeURIComponent(duelId)}`, { method: 'PATCH', body: { opened, turn_id: otherId } });
           duel.opened = opened; duel.turn_id = otherId;
-          return updateMsg(`box ${idx + 1} clear. pot: **${chips(bet * 2)}** | <@${otherId}>'s turn:`, { title: 'mousetrap roulette', color: 0xf59e0b, components: duelBoardComponents(duel, false) });
+          const nextName = otherId === duel.p1_id ? duel.p1_name : duel.p2_name;
+          return updateMsg(`box ${idx + 1} clear — <@${otherId}>'s turn:`, { color: 0xf59e0b, image: animUrl(origin, { anim: 'duel', o: opened.join(','), pot: String(bet * 2), tn: nextName, done: '0' }), components: duelBoardComponents(duel, false) });
         }
       }
     }
@@ -1902,8 +1928,11 @@ export async function POST(request) {
         }
       }
 
-      // ===== ECONOMY GUARD =====
-      const settings = await getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} });
+      // ===== ECONOMY GUARD (parallel + cached) =====
+      const [settings, user] = await Promise.all([
+        getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} }, 15000),
+        getUser(uid, uname),
+      ]);
       if (settings.maintenance && !isAdminMember(ix)) return reply('economy paused for maintenance.', { color: 0x71717a, ephemeral: true });
       const disabledGames = Array.isArray(settings.disabled_games) ? settings.disabled_games : [];
 
@@ -1912,28 +1941,27 @@ export async function POST(request) {
         const targetId = opts.member || uid;
         const resolved = opts.member ? ix.data.resolved?.users?.[targetId] : dUser;
         const targetName = resolved?.global_name || resolved?.username || uname;
-        await getUser(targetId, targetName).catch(() => {});
-        return Response.json({ type: 4, data: buildCardMessage(origin, view, targetId, targetName, resolved?.avatar || '0') });
+        if (targetId !== uid) await getUser(targetId, targetName).catch(() => {});
+        return { type: 4, data: buildCardMessage(origin, view, targetId, targetName, resolved?.avatar || '0') };
       }
 
-      const user = await getUser(uid, uname);
       if (user.frozen && !['inv', 'zoo'].includes(cmd)) {
         return reply(`economy account frozen.${user.frozen_reason ? ` reason: ${user.frozen_reason}` : ''}`, { color: 0xe11d48, ephemeral: true });
       }
 
       if (cmd === 'shop') {
-        return Response.json({ type: 4, data: await renderShopPayload(uid, opts.category || 'gear', 0) });
+        return { type: 4, data: await renderShopPayload(origin, uid, opts.category || 'gear', 0, '', user) };
       }
 
       if (cmd === 'inv') {
-        return Response.json({ type: 4, data: await renderInvPayload(uid, uid, opts.tab || 'items', 0) });
+        return { type: 4, data: await renderInvPayload(origin, uid, uid, opts.tab || 'items', 0, '', user) };
       }
 
       if (cmd === 'zoo') {
         const targetId = opts.member || uid;
         const resolved = opts.member ? ix.data.resolved?.users?.[targetId] : dUser;
         await getUser(targetId, resolved?.global_name || resolved?.username).catch(() => {});
-        return Response.json({ type: 4, data: await renderInvPayload(uid, targetId, 'zoo', 0) });
+        return { type: 4, data: await renderInvPayload(origin, uid, targetId, 'zoo', 0) };
       }
 
       if (cmd === 'gift') {
@@ -2012,7 +2040,7 @@ export async function POST(request) {
           await saveUser(uid, { wallet: Number(user.wallet) + pay, items: bag, cd_expedition: new Date().toISOString() });
           return reply(
             `${squadLines}\n\nreturned with **+${chips(pay)}**${gotCrate ? ' + **1 Burrow Crate** (open in `/inv`)!' : '.'}\nwallet: **${chips(Number(user.wallet) + pay)}**`,
-            { title: 'squad expedition', color: 0x15803d, components: stashBtn(uid) }
+            { color: 0x15803d, image: animUrl(origin, { anim: 'squad', m: 'exp', r1: String(totalPwr), pay: String(pay) }), components: stashBtn(uid) }
           );
         }
 
@@ -2042,7 +2070,7 @@ export async function POST(request) {
             `<@${uid}> (${squad.map((id) => spMap[id]?.name).join(', ')}) — roll **${myRoll}**\n` +
             `<@${oppId}> (${oppSquad.map((id) => spMap[id]?.name).join(', ')}) — roll **${oppRoll}**\n\n` +
             `${won ? `<@${uid}>` : `<@${oppId}>`} wins the clash (**+${chips(reward)}**)!`,
-            { title: 'rodent squad clash', color: won ? 0x22c55e : 0xe11d48 }
+            { color: won ? 0x22c55e : 0xe11d48, image: animUrl(origin, { anim: 'squad', m: 'battle', n1: uname, n2: opp.username || 'Rival', r1: String(myRoll), r2: String(oppRoll), pay: String(reward) }) }
           );
         }
       }
@@ -2186,22 +2214,22 @@ export async function POST(request) {
           if (game === 'dig') {
             const state = { rocks: [0, 1, 2, 3, 4, 5, 6, 7, 8].sort(() => Math.random() - 0.5).slice(0, 2), opened: [] };
             await sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'dig', state, status: 'active' } });
-            return reply('7 plots hold cheese, 2 hide rocks. cash out anytime:', { title: 'garden dig', color: 0xd97706, components: digComponents(gameId, state, false) });
+            return reply('pick a plot below:', { color: 0xd97706, image: animUrl(origin, { anim: 'dig', o: '', done: '0', pot: '0' }), components: digComponents(gameId, state, false) });
           }
           if (game === 'haggle') {
             const startOffer = rand(120, 165), state = { offer: startOffer, patience: 3, round: 1 };
             await sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'haggle', state, status: 'active' } });
-            return reply(`buyer opens at **${chips(startOffer)}** | patience: **3/3**`, {
-              title: 'market stall (round 1/3)',
+            return reply('make your move:', {
               color: 0xd97706,
+              image: animUrl(origin, { anim: 'haggle', o: String(startOffer), p: '3', r: '1', st: 'play' }),
               components: [{ type: 1, components: [{ type: 2, style: 3, label: `accept (${startOffer})`, custom_id: `hag:${gameId}:take` }, { type: 2, style: 1, label: 'pitch quality', custom_id: `hag:${gameId}:pitch` }, { type: 2, style: 4, label: 'push higher', custom_id: `hag:${gameId}:push` }] }],
             });
           }
           const order = KITCHEN_STEPS.map((s) => pick(s.opts)), state = { order, picked: [] };
           await sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'kitchen', state, status: 'active' } });
-          return reply(`ticket: **${order.join(' + ')}**\n\n${KITCHEN_STEPS[0].prompt}:`, {
-            title: 'cheese kitchen',
+          return reply(`${KITCHEN_STEPS[0].prompt}:`, {
             color: 0xd97706,
+            image: animUrl(origin, { anim: 'kitchen', ord: order.join(','), pk: '' }),
             components: [{ type: 1, components: KITCHEN_STEPS[0].opts.map((o) => ({ type: 2, style: 2, label: o, custom_id: `kit:${gameId}:${o}` })) }],
           });
         }
@@ -2296,7 +2324,7 @@ export async function POST(request) {
           if (game === 'safecrack') {
             const state = { code: [1, 2, 3, 4].sort(() => Math.random() - 0.5).slice(0, 3), cur: [], tries: [] };
             await sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'safecrack', state, status: 'active' } });
-            return reply('crack the 3 unique digits from 1-4 (4 tries).\n\nkeypad: **[ _ ] [ _ ] [ _ ]**', { title: 'safecrack', color: 0xa855f7, components: safeComponents(gameId, state, false) });
+            return reply('enter 3 digits:', { color: 0xa855f7, image: animUrl(origin, { anim: 'safe', cur: '', left: '4', ex: '0', nr: '0', st: 'play' }), components: safeComponents(gameId, state, false) });
           }
           const bet = opts.bet || 100;
           if (wallet < bet) return reply(`only have **${chips(wallet)}**.`, { color: 0xe11d48, ephemeral: true });
@@ -2371,5 +2399,77 @@ export async function POST(request) {
     return reply(`error: \`${err.message.slice(0, 140)}\``, { color: 0xe11d48, ephemeral: true });
   }
 
-  return new Response('bad request', { status: 400 });
+  return null;
+}
+
+
+function getWaitUntil() {
+  try {
+    const ctx = globalThis[Symbol.for('@vercel/request-context')]?.get?.();
+    if (ctx && typeof ctx.waitUntil === 'function') return ctx.waitUntil.bind(ctx);
+  } catch {}
+  return null;
+}
+
+async function deliverDeferred(ix, result) {
+  if (!result || !ix.token) return;
+  const base = `https://discord.com/api/v10/webhooks/${APP_ID}/${ix.token}`;
+  const isButton = ix.type === 3;
+  // For button clicks deferred with type 6: type 7 edits the original message, type 4 posts a follow-up (keeps ephemeral!)
+  if (isButton && result.type === 4) {
+    await fetch(base, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(result.data || {}),
+    });
+  } else {
+    const { flags, ...rest } = result.data || {};
+    await fetch(`${base}/messages/@original`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(rest),
+    });
+  }
+}
+
+export async function POST(request) {
+  const rawBuf = Buffer.from(await request.arrayBuffer());
+  const sig = request.headers.get('x-signature-ed25519');
+  const ts = request.headers.get('x-signature-timestamp');
+
+  if (!verifySig(rawBuf, sig, ts)) return new Response('bad signature', { status: 401 });
+
+  const ix = JSON.parse(rawBuf.toString('utf8'));
+  if (ix.type === 1) return Response.json({ type: 1 });
+
+  const origin = new URL(request.url).origin;
+  const waitUntil = getWaitUntil();
+  const work = handleInteraction(ix, origin).catch((err) =>
+    reply(`error: \`${String(err?.message || err).slice(0, 140)}\``, { color: 0xe11d48, ephemeral: true })
+  );
+
+  // If Vercel waitUntil is available, auto-defer at 1.4s so Discord's 3s cutoff NEVER fails!
+  if (waitUntil && (ix.type === 2 || ix.type === 3)) {
+    const TIMEOUT = Symbol('defer');
+    let timer;
+    const raced = await Promise.race([
+      work,
+      new Promise((resolve) => { timer = setTimeout(() => resolve(TIMEOUT), 1400); }),
+    ]);
+    clearTimeout(timer);
+
+    if (raced !== TIMEOUT) {
+      return raced ? Response.json(raced) : new Response('bad request', { status: 400 });
+    }
+
+    waitUntil(work.then((res) => deliverDeferred(ix, res)).catch(() => {}));
+    if (ix.type === 3) {
+      return Response.json({ type: 6 }); // Silent button defer
+    }
+    const deferEph = ix.data?.name === 'admin';
+    return Response.json(deferEph ? { type: 5, data: { flags: 64 } } : { type: 5 });
+  }
+
+  const result = await work;
+  return result ? Response.json(result) : new Response('bad request', { status: 400 });
 }
