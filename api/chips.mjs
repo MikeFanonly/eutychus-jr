@@ -1375,6 +1375,61 @@ function buildScratchSvg(sp) {
   `);
 }
 
+
+// ===== UNIQUE MIKE'S FANCLUB ACHIEVEMENT POPUP GIF (640x210) =====
+function buildAchCardFrames(sp) {
+  const W = 640, H = 210;
+  const name = (sp.get('n') || 'Achievement').slice(0, 26);
+  const desc = (sp.get('d') || '').slice(0, 48);
+  const user = (sp.get('u') || 'member').slice(0, 20);
+  const secret = sp.get('sec') === '1';
+  const accent = secret ? '#c084fc' : '#34d399';
+  const frames = [];
+  for (let f = 0; f < 4; f++) {
+    const bob = f % 2 === 0 ? -3 : 2;
+    frames.push({
+      delay: 750,
+      svg: darkFrame(W, H, secret ? 'SECRET UNLOCKED' : 'ACHIEVEMENT UNLOCKED', accent, `
+        <circle cx="96" cy="${114 + bob}" r="46" fill="#24190e" stroke="${accent}" stroke-width="3"/>
+        ${iconCrown(96, 114 + bob, 1.05)}
+        <text x="170" y="92" fill="#ffe066" font-size="24" font-weight="800" font-family="sans-serif">${esc(name)}</text>
+        <text x="170" y="128" fill="#fff8eb" font-size="14" font-weight="700" font-family="sans-serif">${esc(desc)}</text>
+        <text x="170" y="164" fill="#bfa98e" font-size="12" font-weight="700" font-family="sans-serif">UNLOCKED BY ${esc(user.toUpperCase())}</text>
+      `, f),
+    });
+  }
+  return { frames, W, H, repeat: 0 };
+}
+
+// ===== UNIQUE MIKE'S FANCLUB RAT PASS XP GIF (640x200) =====
+function buildPassCardFrames(sp) {
+  const W = 640, H = 200;
+  const lvl = Number(sp.get('lvl') || 0);
+  const xp = Number(sp.get('xp') || 0);
+  const maxXp = Math.max(1, Number(sp.get('max') || 550));
+  const add = Number(sp.get('add') || 0);
+  const reason = (sp.get('r') || 'Progress').slice(0, 38);
+  const lvlUp = sp.get('up') === '1';
+  const accent = lvlUp ? '#ffe066' : '#38bdf8';
+  const frames = [];
+  for (let f = 0; f < 4; f++) {
+    const prog = clamp((xp / maxXp) * (f < 2 ? 0.85 : 1), 0, 1);
+    const barW = Math.round(410 * prog);
+    frames.push({
+      delay: 750,
+      svg: darkFrame(W, H, lvlUp ? `RAT PASS LEVEL UP  ->  LVL ${lvl}` : `RAT PASS  |  LVL ${lvl}`, accent, `
+        <circle cx="88" cy="112" r="40" fill="#201811" stroke="${accent}" stroke-width="3"/>
+        ${iconCheese(88, 114, 0.92)}
+        <text x="156" y="88" fill="#fff8eb" font-size="20" font-weight="800" font-family="sans-serif">${esc(reason)}</text>
+        <rect x="156" y="106" width="410" height="18" rx="9" fill="#2c2117"/>
+        <rect x="156" y="106" width="${barW}" height="18" rx="9" fill="${accent}"/>
+        <text x="156" y="152" fill="${accent}" font-size="15" font-weight="800" font-family="sans-serif">${num(xp)} / ${num(maxXp)} XP  (+${num(add)})${lvlUp ? '   CLAIM IN /PASS!' : ''}</text>
+      `, f),
+    });
+  }
+  return { frames, W, H, repeat: 0 };
+}
+
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const anim = (searchParams.get('anim') || '').toLowerCase();
@@ -1393,8 +1448,10 @@ export async function GET(request) {
   if (anim === 'vault') return renderPng(buildVaultSvg(searchParams));
   if (anim === 'bj') return renderPng(buildBlackjackSvg(searchParams));
   if (anim === 'rodent') return renderPng(buildRodentFallbackSvg(searchParams));
-  if (anim === 'inv') { const g = buildInvFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
-  if (anim === 'shopview') { const g = buildShopViewFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'achcard') { const g = buildAchCardFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'passcard') { const g = buildPassCardFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'inv') { const g = buildInvFrames(searchParams); return renderPng(g.frames[0].svg); }
+  if (anim === 'shopview') { const g = buildShopViewFrames(searchParams); return renderPng(g.frames[0].svg); }
   if (anim === 'dig') return renderPng(buildDigSvg(searchParams));
   if (anim === 'haggle') return renderPng(buildHaggleSvg(searchParams));
   if (anim === 'kitchen') return renderPng(buildKitchenSvg(searchParams));
@@ -1436,7 +1493,7 @@ export async function GET(request) {
       .map((r) => ({ id: r.user_id, name: r.username || 'member', total: Number(r.wallet || 0) + Number(r.vault || 0), bounty: Number(r.bounty || 0) }))
       .sort((a, b) => b.total - a.total);
     const g = buildBoardGifFrames(data);
-    return renderGif(g.frames, g.W, g.H, { repeat: g.repeat });
+    return renderPng(g.frames[0].svg);
   }
 
   if (view === 'shop') {
@@ -1451,5 +1508,5 @@ export async function GET(request) {
   if (rows && rows[0]) data.user = rows[0];
   data.avatarUri = avUri;
   const g = buildWalletGifFrames(data);
-  return renderGif(g.frames, g.W, g.H, { repeat: g.repeat });
+  return renderPng(g.frames[0].svg);
 }
