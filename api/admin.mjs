@@ -1,25 +1,160 @@
-// Web Control Panel API for Eutychus Jr. v4
-// Separate Mod (MOD_DASH_KEY) and Admin (ADMIN_DASH_KEY or JR_SETUP_SECRET) roles.
+// Staff Control Panel API for Eutychus Jr. v6
+// Discord OAuth2 + live role verification, CORS for mikes-fanclub GitHub Pages,
+// 1-click Auto-Sync Application Emojis, and 1-click Auto-Create Shop Roles.
 
-const BOT_TOKEN = process.env.JR_BOT_TOKEN;
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+const APP_ID = process.env.JR_APP_ID || '';
+const CLIENT_SECRET = process.env.DISCORD_CLIENT_SECRET || '';
+const BOT_TOKEN = process.env.JR_BOT_TOKEN || '';
 const SETUP_SECRET = process.env.JR_SETUP_SECRET || '';
-const SB_URL = process.env.SUPABASE_URL;
-const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY;
-const ADMIN_KEY = process.env.ADMIN_DASH_KEY || SETUP_SECRET;
-const MOD_KEY = process.env.MOD_DASH_KEY || '';
+const SB_URL = process.env.SUPABASE_URL || '';
+const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || '';
 const DEFAULT_GUILD = process.env.GUILD_ID || '1576840159599665154';
+const ADMIN_ROLE_IDS = (process.env.ADMIN_ROLE_IDS || process.env.ADMIN_ROLE_ID || '').split(',').map((s) => s.trim()).filter(Boolean);
+const MOD_ROLE_IDS = (process.env.MOD_ROLE_IDS || process.env.MOD_ROLE_ID || '').split(',').map((s) => s.trim()).filter(Boolean);
+const SESSION_SECRET = process.env.SESSION_SECRET || SETUP_SECRET || BOT_TOKEN || 'fallback';
+
+const ALLOWED_ORIGINS = [
+  'https://mikefanonly.github.io',
+  'https://eutychus-jr.vercel.app',
+];
 
 const ALL_GAMES = [
   'daily', 'burrow', 'work', 'forage', 'dig', 'haggle', 'kitchen', 'unscramble', 'math', 'trivia',
-  'crime', 'rob', 'heist', 'blackjack', 'cups', 'safecrack', 'coinflip', 'dice', 'slots', 'mousetrap', 'duel',
+  'crime', 'rob', 'heist', 'duel', 'blackjack', 'cups', 'safecrack', 'roulette', 'coinflip', 'dice', 'slots', 'mousetrap',
 ];
 
-function getRole(req) {
-  const key = (req.headers.get('x-dash-key') || '').trim();
-  if (!key) return null;
-  if (ADMIN_KEY && key === ADMIN_KEY) return 'admin';
-  if (MOD_KEY && key === MOD_KEY) return 'mod';
-  return null;
+const SHOP_ROLE_DEFS = [
+  { id: 'role_tycoon', name: 'Cheese Tycoon', color: 0xffb703 },
+  { id: 'role_burrow_boss', name: 'Burrow Boss', color: 0x14b8a6 },
+  { id: 'role_kingpin', name: 'Alley Kingpin', color: 0xa855f7 },
+  { id: 'role_billionaire', name: 'Cheese Billionaire', color: 0xffe066 },
+];
+
+// Built-in Application Emoji pack: pulls your Mike's Fanclub sprites + clean SVG icons (auto-resized under 256 KiB!)
+const SITE_BASE = 'https://mikefanonly.github.io/mikes-fanclub/';
+const BOT_EMOJI_DEFS = [
+  { name: 'mf_cheese', url: `${SITE_BASE}821186-cheeseface.gif`, animated: true },
+  { name: 'mf_common', url: `${SITE_BASE}emojis/232305-mouse.png` },
+  { name: 'mf_uncommon', url: `${SITE_BASE}emojis/ratmelon.png` },
+  { name: 'mf_rare', url: `${SITE_BASE}emojis/rat81.PNG` },
+  { name: 'mf_epic', url: `${SITE_BASE}emojis/darthsquirrle72.PNG` },
+  { name: 'mf_mythic', url: `${SITE_BASE}emojis/mousedorime.PNG` },
+  { name: 'mf_legend', url: `${SITE_BASE}emojis/ratking29.PNG` },
+  { name: 'mf_secret', url: `${SITE_BASE}emojis/flashingeyerat.PNG` },
+  { name: 'mf_crate', svg: '<svg width="96" height="96" xmlns="http://www.w3.org/2000/svg"><rect x="10" y="18" width="76" height="64" rx="14" fill="#d97706" stroke="#ffe066" stroke-width="5"/><line x1="10" y1="42" x2="86" y2="42" stroke="#451a03" stroke-width="5"/><rect x="38" y="34" width="20" height="18" rx="4" fill="#ffe066" stroke="#451a03" stroke-width="3"/></svg>' },
+  { name: 'mf_pass', svg: '<svg width="96" height="96" xmlns="http://www.w3.org/2000/svg"><rect x="8" y="8" width="80" height="80" rx="20" fill="#0284c7" stroke="#bae6fd" stroke-width="5"/><polygon points="48,22 72,50 58,50 58,74 38,74 38,50 24,50" fill="#ffffff"/></svg>' },
+  { name: 'mf_trophy', svg: '<svg width="96" height="96" xmlns="http://www.w3.org/2000/svg"><circle cx="48" cy="48" r="40" fill="#15803d" stroke="#86efac" stroke-width="5"/><path d="M30 28 H66 V44 C66 56 58 62 48 62 C38 62 30 56 30 44 Z" fill="#ffe066"/><rect x="43" y="62" width="10" height="10" fill="#ffb703"/><rect x="34" y="70" width="28" height="6" rx="3" fill="#ffe066"/></svg>' },
+  { name: 'mf_rain', svg: '<svg width="96" height="96" xmlns="http://www.w3.org/2000/svg"><path d="M18 52 C18 32 34 22 48 22 C62 22 78 32 78 52 Z" fill="#a855f7" stroke="#e9d5ff" stroke-width="4"/><path d="M48 52 V74 C48 80 40 80 38 74" fill="none" stroke="#e9d5ff" stroke-width="5" stroke-linecap="round"/><circle cx="30" cy="24" r="4" fill="#38bdf8"/><circle cx="66" cy="26" r="4" fill="#38bdf8"/></svg>' },
+  { name: 'mf_timer', svg: '<svg width="96" height="96" xmlns="http://www.w3.org/2000/svg"><circle cx="48" cy="52" r="34" fill="#201811" stroke="#ffe066" stroke-width="6"/><rect x="40" y="10" width="16" height="8" rx="3" fill="#ffb703"/><line x1="48" y1="52" x2="48" y2="30" stroke="#34d399" stroke-width="6" stroke-linecap="round"/><line x1="48" y1="52" x2="64" y2="52" stroke="#ffe066" stroke-width="5" stroke-linecap="round"/></svg>' },
+  { name: 'mf_stats', svg: '<svg width="96" height="96" xmlns="http://www.w3.org/2000/svg"><rect x="10" y="10" width="76" height="76" rx="16" fill="#201811" stroke="#ffb703" stroke-width="5"/><rect x="24" y="50" width="12" height="24" rx="3" fill="#38bdf8"/><rect x="42" y="34" width="12" height="40" rx="3" fill="#ffb703"/><rect x="60" y="22" width="12" height="52" rx="3" fill="#34d399"/></svg>' },
+];
+
+const _mem = new Map();
+const memGet = (k) => { const h = _mem.get(k); return h && h.exp > Date.now() ? h.v : null; };
+const memSet = (k, v, ttl) => { _mem.set(k, { v, exp: Date.now() + ttl }); return v; };
+
+function corsHeaders(req) {
+  const origin = req.headers.get('origin') || '';
+  const allow = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  return {
+    'Access-Control-Allow-Origin': allow,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Vary': 'Origin',
+  };
+}
+
+function jsonRes(req, data, status = 200) {
+  return Response.json(data, { status, headers: corsHeaders(req) });
+}
+
+export async function OPTIONS(request) {
+  return new Response(null, { status: 204, headers: corsHeaders(request) });
+}
+
+function safeReturnUrl(raw, fallbackOrigin) {
+  if (!raw) return `${fallbackOrigin}/`;
+  try {
+    const u = new URL(raw);
+    if (ALLOWED_ORIGINS.includes(u.origin)) return u.toString().split('#')[0];
+  } catch {}
+  return `${fallbackOrigin}/`;
+}
+
+function signToken(payload) {
+  const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = createHmac('sha256', SESSION_SECRET).update(b64).digest('base64url');
+  return `${b64}.${sig}`;
+}
+
+function verifyToken(token) {
+  try {
+    if (!token || !token.includes('.')) return null;
+    const [b64, sig] = token.split('.');
+    const expected = createHmac('sha256', SESSION_SECRET).update(b64).digest('base64url');
+    const a = Buffer.from(sig), b = Buffer.from(expected);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    const data = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'));
+    if (data.exp && Date.now() > data.exp) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+async function getGuildInfo() {
+  const hit = memGet('guild_info');
+  if (hit) return hit;
+  const res = await fetch(`https://discord.com/api/v10/guilds/${DEFAULT_GUILD}`, {
+    headers: { Authorization: `Bot ${BOT_TOKEN}` },
+  });
+  if (!res.ok) throw new Error('could not read guild info from Discord');
+  const g = await res.json();
+  const adminBitRoles = new Set((g.roles || []).filter((r) => {
+    try { return (BigInt(r.permissions || '0') & 8n) !== 0n; } catch { return false; }
+  }).map((r) => r.id));
+  return memSet('guild_info', { ownerId: g.owner_id, adminBitRoles }, 300_000);
+}
+
+async function resolveStaffRole(userId) {
+  const cacheKey = `staff:${userId}`;
+  const hit = memGet(cacheKey);
+  if (hit !== null) return hit;
+
+  const [guild, memRes] = await Promise.all([
+    getGuildInfo(),
+    fetch(`https://discord.com/api/v10/guilds/${DEFAULT_GUILD}/members/${encodeURIComponent(userId)}`, {
+      headers: { Authorization: `Bot ${BOT_TOKEN}` },
+    }),
+  ]);
+  if (!memRes.ok) return memSet(cacheKey, '', 30_000);
+  const member = await memRes.json();
+  const roles = Array.isArray(member.roles) ? member.roles : [];
+
+  let role = '';
+  if (
+    userId === guild.ownerId ||
+    roles.some((r) => ADMIN_ROLE_IDS.includes(r)) ||
+    roles.some((r) => guild.adminBitRoles.has(r))
+  ) {
+    role = 'admin';
+  } else if (roles.some((r) => MOD_ROLE_IDS.includes(r))) {
+    role = 'mod';
+  }
+  return memSet(cacheKey, role, 60_000);
+}
+
+async function authenticate(req) {
+  const authHeader = (req.headers.get('authorization') || '').trim();
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) return null;
+  const sess = verifyToken(token);
+  if (!sess || !sess.id) return null;
+  const liveRole = await resolveStaffRole(sess.id);
+  if (!liveRole) return null;
+  return { role: liveRole, user: sess };
 }
 
 async function sb(path, { method = 'GET', body, prefer } = {}) {
@@ -52,268 +187,419 @@ async function logMod(row) {
   await sb('mod_cases', { method: 'POST', body: row }).catch(() => {});
 }
 
+async function autoCreateShopRoles() {
+  const [existingRolesRes, dbRoles] = await Promise.all([
+    fetch(`https://discord.com/api/v10/guilds/${DEFAULT_GUILD}/roles`, { headers: { Authorization: `Bot ${BOT_TOKEN}` } }),
+    sb('shop_items?category=eq.roles&select=id,role_id'),
+  ]);
+  if (!existingRolesRes.ok) throw new Error('could not read Discord roles (check Manage Roles permission)');
+  const guildRoles = await existingRolesRes.json();
+  const dbMap = Object.fromEntries((dbRoles || []).map((r) => [r.id, r.role_id]));
+  const made = [];
+
+  for (const def of SHOP_ROLE_DEFS) {
+    let roleId = dbMap[def.id];
+    const exists = roleId && guildRoles.some((r) => r.id === roleId);
+    if (!exists) {
+      const byName = guildRoles.find((r) => r.name.toLowerCase() === def.name.toLowerCase());
+      if (byName) {
+        roleId = byName.id;
+      } else {
+        const cr = await fetch(`https://discord.com/api/v10/guilds/${DEFAULT_GUILD}/roles`, {
+          method: 'POST',
+          headers: { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: def.name, color: def.color, hoist: false, mentionable: false }),
+        });
+        const created = await cr.json();
+        if (!cr.ok) throw new Error(`failed creating ${def.name}: ${created?.message || cr.status}`);
+        roleId = created.id;
+      }
+      await sb(`shop_items?id=eq.${encodeURIComponent(def.id)}`, { method: 'PATCH', body: { role_id: roleId } });
+    }
+    made.push(def.name);
+  }
+  return made;
+}
+
+async function syncBotApplicationEmojis() {
+  const sharpMod = await import('sharp');
+  const sharp = sharpMod.default || sharpMod;
+
+  const listRes = await fetch(`https://discord.com/api/v10/applications/${APP_ID}/emojis`, {
+    headers: { Authorization: `Bot ${BOT_TOKEN}` },
+  });
+  if (!listRes.ok) throw new Error(`Discord app emojis ${listRes.status}`);
+  const listJson = await listRes.json();
+  const existing = new Set((listJson.items || []).map((e) => e.name));
+
+  let uploaded = 0, skipped = 0;
+  for (const def of BOT_EMOJI_DEFS) {
+    if (existing.has(def.name)) { skipped++; continue; }
+    try {
+      let dataUri = '';
+      if (def.svg) {
+        const png = await sharp(Buffer.from(def.svg)).resize(96, 96).png({ compressionLevel: 9 }).toBuffer();
+        dataUri = `data:image/png;base64,${png.toString('base64')}`;
+      } else if (def.url) {
+        const r = await fetch(def.url, { signal: AbortSignal.timeout(4000) });
+        if (!r.ok) continue;
+        const raw = Buffer.from(await r.arrayBuffer());
+        if (def.animated && raw.length < 245_000) {
+          dataUri = `data:image/gif;base64,${raw.toString('base64')}`;
+        } else {
+          const png = await sharp(raw).resize(96, 96, { fit: 'inside' }).png({ compressionLevel: 9 }).toBuffer();
+          dataUri = `data:image/png;base64,${png.toString('base64')}`;
+        }
+      }
+      if (!dataUri) continue;
+      const up = await fetch(`https://discord.com/api/v10/applications/${APP_ID}/emojis`, {
+        method: 'POST',
+        headers: { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: def.name, image: dataUri }),
+      });
+      if (up.ok) uploaded++;
+    } catch {}
+  }
+  return { uploaded, skipped, total: BOT_EMOJI_DEFS.length };
+}
+
 export async function GET(request) {
-  const role = getRole(request);
-  if (!role) return Response.json({ ok: false, error: 'invalid access key' }, { status: 401 });
+  const { searchParams, origin } = new URL(request.url);
+  const act = searchParams.get('action');
+
+  if (act === 'login') {
+    const ret = safeReturnUrl(searchParams.get('return'), origin);
+    if (!APP_ID || !CLIENT_SECRET) {
+      return Response.redirect(`${ret}#auth_error=missing_secret`, 302);
+    }
+    const redirectUri = `${origin}/api/admin?action=callback`;
+    const state = signToken({ ret, exp: Date.now() + 600_000 });
+    const authUrl = `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(APP_ID)}&response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}&scope=identify&state=${encodeURIComponent(state)}`;
+    return Response.redirect(authUrl, 302);
+  }
+
+  if (act === 'callback') {
+    const stateObj = verifyToken(searchParams.get('state') || '');
+    const ret = safeReturnUrl(stateObj?.ret, origin);
+    const code = searchParams.get('code');
+    if (!code) return Response.redirect(`${ret}#auth_error=cancelled`, 302);
+    try {
+      const redirectUri = `${origin}/api/admin?action=callback`;
+      const tokRes = await fetch('https://discord.com/api/v10/oauth2/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: APP_ID,
+          client_secret: CLIENT_SECRET,
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: redirectUri,
+        }),
+      });
+      const tokJson = await tokRes.json();
+      if (!tokRes.ok || !tokJson.access_token) return Response.redirect(`${ret}#auth_error=token_failed`, 302);
+
+      const meRes = await fetch('https://discord.com/api/v10/users/@me', {
+        headers: { Authorization: `Bearer ${tokJson.access_token}` },
+      });
+      const me = await meRes.json();
+      if (!meRes.ok || !me.id) return Response.redirect(`${ret}#auth_error=user_failed`, 302);
+
+      const role = await resolveStaffRole(me.id);
+      if (!role) return Response.redirect(`${ret}#auth_error=not_staff`, 302);
+
+      const avatar = me.avatar
+        ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=128`
+        : '';
+      const token = signToken({
+        id: me.id,
+        username: me.global_name || me.username,
+        avatar,
+        exp: Date.now() + 7 * 24 * 3600e3,
+      });
+      return Response.redirect(`${ret}#token=${encodeURIComponent(token)}`, 302);
+    } catch {
+      return Response.redirect(`${ret}#auth_error=server_error`, 302);
+    }
+  }
+
+  const auth = await authenticate(request);
+  if (!auth) return jsonRes(request, { ok: false, error: 'not signed in or staff role removed' }, 401);
 
   try {
     const [users, cases, settings, crown, shopItems, species, spawns] = await Promise.all([
-      sb('economy_users?select=user_id,username,wallet,vault,vault_cap,karma,bounty,burrow_level,total_catches,fastest_catch_ms,frozen,frozen_reason,updated_at&order=wallet.desc&limit=100'),
+      sb('economy_users?select=user_id,username,wallet,vault,vault_cap,karma,bounty,burrow_level,total_catches,fastest_catch_ms,frozen,frozen_reason,bypass_cooldowns,pass_level,updated_at&order=wallet.desc&limit=100'),
       sb('mod_cases?select=*&order=created_at.desc&limit=40'),
-      getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {}, catch_channel_id: '', spawn_chance: 45, ai_rares: true }),
+      getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {}, catch_channel_id: '', spawn_chance: 45 }),
       getMeta('crown', { holder_id: null, holder_name: null, price: 2000, steals: 0 }),
       sb('shop_items?select=*&order=category.asc,sort_order.asc,price.asc'),
       sb('rodent_species?select=*&order=power.desc'),
       sb('rodent_spawns?select=*&order=spawned_at.desc&limit=20'),
     ]);
 
-    const list = users || [];
-    const totalChips = list.reduce((s, u) => s + Number(u.wallet || 0) + Number(u.vault || 0), 0);
-    const totalCatches = list.reduce((s, u) => s + Number(u.total_catches || 0), 0);
+    const totalChips = (users || []).reduce((s, u) => s + Number(u.wallet || 0) + Number(u.vault || 0), 0);
+    const totalCatches = (users || []).reduce((s, u) => s + Number(u.total_catches || 0), 0);
 
-    return Response.json({
+    return jsonRes(request, {
       ok: true,
-      role,
-      guildId: DEFAULT_GUILD,
-      stats: { members: list.length, totalChips, totalCatches, frozenCount: list.filter((u) => u.frozen).length },
-      users: list,
-      cases: cases || [],
-      settings,
+      role: auth.role,
+      staffUser: { id: auth.user.id, username: auth.user.username, avatar: auth.user.avatar },
+      stats: { members: (users || []).length, totalChips, totalCatches, activeCases: (cases || []).length },
       crown,
-      shopItems: shopItems || [],
-      species: species || [],
-      spawns: spawns || [],
+      settings,
       allGames: ALL_GAMES,
+      users: users || [],
+      cases: cases || [],
+      shopItems: auth.role === 'admin' ? (shopItems || []) : [],
+      species: auth.role === 'admin' ? (species || []) : [],
+      spawns: auth.role === 'admin' ? (spawns || []) : [],
     });
   } catch (err) {
-    return Response.json({ ok: false, error: err.message }, { status: 500 });
+    return jsonRes(request, { ok: false, error: err.message }, 500);
   }
 }
 
 export async function POST(request) {
-  const role = getRole(request);
-  if (!role) return Response.json({ ok: false, error: 'invalid access key' }, { status: 401 });
+  const auth = await authenticate(request);
+  if (!auth) return jsonRes(request, { ok: false, error: 'not signed in or staff role removed' }, 401);
+
+  const role = auth.role;
+  const { origin } = new URL(request.url);
 
   try {
     const body = await request.json();
-    const { action } = body;
-    const guildId = body.guildId || DEFAULT_GUILD;
-    const actorName = (body.actorName || role).slice(0, 40);
-    const origin = new URL(request.url).origin;
+    const action = body.action;
+    const actorId = auth.user.id;
+    const actorName = auth.user.username || 'staff';
+    const guildId = (body.guildId || DEFAULT_GUILD).trim();
+    const uid = (body.userId || '').trim();
+    const reason = (body.reason || 'staff action').slice(0, 200);
 
-    // ===== MOD & ADMIN ACTIONS =====
+    // MOD + ADMIN
+    if (action === 'freeze' || action === 'unfreeze') {
+      if (!uid) return jsonRes(request, { ok: false, error: 'missing userId' }, 400);
+      await sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, {
+        method: 'PATCH',
+        body: { frozen: action === 'freeze', frozen_reason: action === 'freeze' ? reason : null, updated_at: new Date().toISOString() },
+      });
+      await logMod({ guild_id: guildId, target_id: uid, target_name: body.targetName || uid, actor_id: actorId, actor_name: actorName, actor_role: role, action, reason });
+      return jsonRes(request, { ok: true, msg: `${action === 'freeze' ? 'Froze' : 'Unfroze'} ${uid}` });
+    }
+
     if (action === 'warn') {
-      const { userId, username, reason } = body;
-      if (!userId) return Response.json({ ok: false, error: 'userId required' }, { status: 400 });
-      await logMod({ guild_id: guildId, target_id: userId, target_name: username || userId, actor_id: 'web', actor_name: actorName, actor_role: role, action: 'warn', reason: reason || 'web warning' });
-      return Response.json({ ok: true, msg: 'warning logged' });
+      if (!uid) return jsonRes(request, { ok: false, error: 'missing userId' }, 400);
+      await logMod({ guild_id: guildId, target_id: uid, target_name: body.targetName || uid, actor_id: actorId, actor_name: actorName, actor_role: role, action: 'warn', reason });
+      return jsonRes(request, { ok: true, msg: `Warned ${uid}` });
     }
 
     if (action === 'clearwarns') {
-      const { userId } = body;
-      if (!userId) return Response.json({ ok: false, error: 'userId required' }, { status: 400 });
-      await sb(`mod_cases?target_id=eq.${encodeURIComponent(userId)}&action=eq.warn&active=eq.true`, { method: 'PATCH', body: { active: false } });
-      return Response.json({ ok: true, msg: 'warnings cleared' });
-    }
-
-    if (action === 'freeze' || action === 'unfreeze') {
-      const { userId, username, reason } = body;
-      if (!userId) return Response.json({ ok: false, error: 'userId required' }, { status: 400 });
-      await sb(`economy_users?user_id=eq.${encodeURIComponent(userId)}`, {
-        method: 'PATCH',
-        body: { frozen: action === 'freeze', frozen_reason: action === 'freeze' ? (reason || 'mod freeze') : null, updated_at: new Date().toISOString() },
-      });
-      await logMod({ guild_id: guildId, target_id: userId, target_name: username || userId, actor_id: 'web', actor_name: actorName, actor_role: role, action, reason: reason || '' });
-      return Response.json({ ok: true, msg: action === 'freeze' ? 'account frozen' : 'account unfrozen' });
+      if (!uid) return jsonRes(request, { ok: false, error: 'missing userId' }, 400);
+      await sb(`mod_cases?target_id=eq.${encodeURIComponent(uid)}&action=eq.warn&active=eq.true`, { method: 'PATCH', body: { active: false } });
+      return jsonRes(request, { ok: true, msg: `Cleared warnings for ${uid}` });
     }
 
     if (action === 'timeout' || action === 'untimeout') {
-      const { userId, username, minutes, reason } = body;
-      if (!userId) return Response.json({ ok: false, error: 'userId required' }, { status: 400 });
-      const mins = Math.max(1, Math.min(40320, Number(minutes || 10)));
+      if (!uid) return jsonRes(request, { ok: false, error: 'missing userId' }, 400);
+      const mins = Math.max(1, Math.min(40320, Number(body.minutes || 10)));
       const until = action === 'timeout' ? new Date(Date.now() + mins * 60000).toISOString() : null;
-      const r = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${encodeURIComponent(userId)}`, {
+      const r = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${encodeURIComponent(uid)}`, {
         method: 'PATCH',
-        headers: { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json', 'X-Audit-Log-Reason': encodeURIComponent(reason || 'web mod') },
+        headers: { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json', 'X-Audit-Log-Reason': encodeURIComponent(reason) },
         body: JSON.stringify({ communication_disabled_until: until }),
       });
-      if (!r.ok) return Response.json({ ok: false, error: `discord ${r.status}: check bot role & Moderate Members perm` }, { status: 400 });
-      await logMod({ guild_id: guildId, target_id: userId, target_name: username || userId, actor_id: 'web', actor_name: actorName, actor_role: role, action, reason: reason || '', duration_mins: action === 'timeout' ? mins : null });
-      return Response.json({ ok: true, msg: action === 'timeout' ? `timed out for ${mins}m` : 'timeout removed' });
+      if (!r.ok) return jsonRes(request, { ok: false, error: `Discord ${r.status} (check bot role position and Moderate Members perm)` }, 400);
+      await logMod({ guild_id: guildId, target_id: uid, target_name: body.targetName || uid, actor_id: actorId, actor_name: actorName, actor_role: role, action, reason, duration_mins: action === 'timeout' ? mins : null });
+      return jsonRes(request, { ok: true, msg: action === 'timeout' ? `Timed out ${uid} for ${mins}m` : `Removed timeout on ${uid}` });
     }
 
     if (action === 'kick') {
-      const { userId, username, reason } = body;
-      if (!userId) return Response.json({ ok: false, error: 'userId required' }, { status: 400 });
-      const r = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${encodeURIComponent(userId)}`, {
+      if (!uid) return jsonRes(request, { ok: false, error: 'missing userId' }, 400);
+      const r = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${encodeURIComponent(uid)}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bot ${BOT_TOKEN}`, 'X-Audit-Log-Reason': encodeURIComponent(reason || 'web kick') },
+        headers: { Authorization: `Bot ${BOT_TOKEN}`, 'X-Audit-Log-Reason': encodeURIComponent(reason) },
       });
-      if (!r.ok) return Response.json({ ok: false, error: `discord ${r.status}: check Kick Members perm` }, { status: 400 });
-      await logMod({ guild_id: guildId, target_id: userId, target_name: username || userId, actor_id: 'web', actor_name: actorName, actor_role: role, action: 'kick', reason: reason || '' });
-      return Response.json({ ok: true, msg: 'member kicked' });
+      if (!r.ok) return jsonRes(request, { ok: false, error: `Discord ${r.status} (check bot role position and Kick Members perm)` }, 400);
+      await logMod({ guild_id: guildId, target_id: uid, target_name: body.targetName || uid, actor_id: actorId, actor_name: actorName, actor_role: role, action: 'kick', reason });
+      return jsonRes(request, { ok: true, msg: `Kicked ${uid}` });
     }
 
-    // ===== ADMIN-ONLY GUARD =====
-    if (role !== 'admin') return Response.json({ ok: false, error: 'admin access required' }, { status: 403 });
+    // ADMIN ONLY
+    if (role !== 'admin') return jsonRes(request, { ok: false, error: 'admin role required' }, 403);
 
-    if (action === 'edit_user') {
-      const { userId, wallet, vault, bounty, burrow_level } = body;
-      const patch = { updated_at: new Date().toISOString() };
-      if (wallet !== undefined && wallet !== '') patch.wallet = Math.max(0, Number(wallet));
-      if (vault !== undefined && vault !== '') patch.vault = Math.max(0, Number(vault));
-      if (bounty !== undefined && bounty !== '') patch.bounty = Math.max(0, Number(bounty));
-      if (burrow_level !== undefined && burrow_level !== '') patch.burrow_level = Math.max(0, Math.min(3, Number(burrow_level)));
-      await sb(`economy_users?user_id=eq.${encodeURIComponent(userId)}`, { method: 'PATCH', body: patch });
-      return Response.json({ ok: true, msg: 'player updated' });
-    }
-
-    if (action === 'reset_cd') {
-      const { userId } = body;
-      await sb(`economy_users?user_id=eq.${encodeURIComponent(userId)}`, {
+    if (action === 'toggle_bypass') {
+      if (!uid) return jsonRes(request, { ok: false, error: 'missing userId' }, 400);
+      await sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, {
         method: 'PATCH',
-        body: { cd_daily: null, cd_burrow: null, cd_work: null, cd_forage: null, cd_skill: null, cd_fun: null, cd_expedition: null, cd_crime: null, cd_rob: null, cd_heist: null, cd_casino: null, cd_dark: null, updated_at: new Date().toISOString() },
+        body: { bypass_cooldowns: Boolean(body.enabled), updated_at: new Date().toISOString() },
       });
-      return Response.json({ ok: true, msg: 'cooldowns cleared' });
+      return jsonRes(request, { ok: true, msg: `Cooldown bypass ${body.enabled ? 'ON' : 'OFF'} for ${uid}` });
+    }
+
+    if (action === 'setup_roles') {
+      const made = await autoCreateShopRoles();
+      return jsonRes(request, { ok: true, msg: `Roles ready: ${made.join(', ')}` });
+    }
+
+    if (action === 'sync_emojis') {
+      const res = await syncBotApplicationEmojis();
+      return jsonRes(request, { ok: true, msg: `Synced bot emojis: ${res.uploaded} added, ${res.skipped} already there` });
     }
 
     if (action === 'ban' || action === 'unban') {
-      const { userId, username, reason } = body;
-      const r = await fetch(`https://discord.com/api/v10/guilds/${guildId}/bans/${encodeURIComponent(userId)}`, {
+      if (!uid) return jsonRes(request, { ok: false, error: 'missing userId' }, 400);
+      const r = await fetch(`https://discord.com/api/v10/guilds/${guildId}/bans/${encodeURIComponent(uid)}`, {
         method: action === 'ban' ? 'PUT' : 'DELETE',
-        headers: { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json', 'X-Audit-Log-Reason': encodeURIComponent(reason || 'web admin') },
+        headers: { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json', 'X-Audit-Log-Reason': encodeURIComponent(reason) },
         body: action === 'ban' ? JSON.stringify({ delete_message_seconds: 0 }) : undefined,
       });
-      if (!r.ok) return Response.json({ ok: false, error: `discord ${r.status}` }, { status: 400 });
-      await logMod({ guild_id: guildId, target_id: userId, target_name: username || userId, actor_id: 'web', actor_name: actorName, actor_role: 'admin', action, reason: reason || '' });
-      return Response.json({ ok: true, msg: action === 'ban' ? 'banned' : 'unbanned' });
+      if (!r.ok) return jsonRes(request, { ok: false, error: `Discord ${r.status} (check Ban Members perm)` }, 400);
+      await logMod({ guild_id: guildId, target_id: uid, target_name: body.targetName || uid, actor_id: actorId, actor_name: actorName, actor_role: 'admin', action, reason });
+      return jsonRes(request, { ok: true, msg: `${action === 'ban' ? 'Banned' : 'Unbanned'} ${uid}` });
+    }
+
+    if (action === 'edit_user') {
+      if (!uid) return jsonRes(request, { ok: false, error: 'missing userId' }, 400);
+      const patch = { updated_at: new Date().toISOString() };
+      if (body.wallet !== undefined) patch.wallet = Math.max(0, Number(body.wallet));
+      if (body.vault !== undefined) patch.vault = Math.max(0, Number(body.vault));
+      if (body.bounty !== undefined) patch.bounty = Math.max(0, Number(body.bounty));
+      if (body.burrow_level !== undefined) patch.burrow_level = Math.max(0, Math.min(3, Number(body.burrow_level)));
+      await sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, { method: 'PATCH', body: patch });
+      return jsonRes(request, { ok: true, msg: 'Saved player' });
+    }
+
+    if (action === 'reset_cd') {
+      if (!uid) return jsonRes(request, { ok: false, error: 'missing userId' }, 400);
+      await sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, {
+        method: 'PATCH',
+        body: { cd_daily: null, cd_burrow: null, cd_work: null, cd_forage: null, cd_skill: null, cd_fun: null, cd_expedition: null, cd_crime: null, cd_rob: null, cd_heist: null, cd_casino: null, cd_dark: null },
+      });
+      return jsonRes(request, { ok: true, msg: 'Cooldowns cleared' });
+    }
+
+    if (action === 'save_catch_settings') {
+      const settings = await getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} });
+      settings.catch_channel_id = (body.catch_channel_id || '').trim();
+      settings.spawn_chance = Math.max(5, Math.min(100, Number(body.spawn_chance || 45)));
+      settings.ai_rares = false;
+      await setMeta('settings', settings);
+      return jsonRes(request, { ok: true, msg: 'Saved spawn settings' });
+    }
+
+    if (action === 'force_spawn') {
+      const p = new URLSearchParams({ spawn: SETUP_SECRET, force: '1' });
+      if (body.channelId) p.set('channel', body.channelId.trim());
+      if (body.tier) p.set('tier', body.tier.trim());
+      if (body.species) p.set('species', body.species.trim());
+      const r = await fetch(`${origin}/api/jr?${p.toString()}`);
+      const d = await r.json();
+      if (!r.ok || !d.ok) return jsonRes(request, { ok: false, error: d.error || 'spawn failed' }, 400);
+      return jsonRes(request, { ok: true, msg: `Spawned ${d.spawned} (${d.tier})` });
+    }
+
+    if (action === 'upsert_species') {
+      const id = (body.id || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+      if (!id || !body.name) return jsonRes(request, { ok: false, error: 'id and name required' }, 400);
+      await sb('rodent_species', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates',
+        body: {
+          id,
+          name: body.name.trim(),
+          tier: body.tier || 'common',
+          power: Math.max(1, Number(body.power || 10)),
+          sell_value: Math.max(10, Number(body.sell_value || 40)),
+          wiki_category: (body.wiki_category || 'Category:Pet_rats').trim(),
+          image_url: (body.image_url || '').trim() || null,
+          ai_prompt: null,
+          caption: (body.caption || '').trim(),
+          enabled: body.enabled !== false,
+        },
+      });
+      return jsonRes(request, { ok: true, msg: `Saved species ${id}` });
+    }
+
+    if (action === 'delete_species') {
+      if (!body.id) return jsonRes(request, { ok: false, error: 'missing id' }, 400);
+      await sb(`rodent_species?id=eq.${encodeURIComponent(body.id)}`, { method: 'DELETE' });
+      return jsonRes(request, { ok: true, msg: `Deleted ${body.id}` });
+    }
+
+    if (action === 'upsert_shop_item') {
+      const id = (body.id || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+      if (!id || !body.name || !body.effect_key) return jsonRes(request, { ok: false, error: 'id, name, effect_key required' }, 400);
+      await sb('shop_items', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates',
+        body: {
+          id,
+          name: body.name.trim(),
+          category: body.category || 'gear',
+          price: Math.max(1, Number(body.price || 500)),
+          stock: body.stock === '' || body.stock === undefined ? -1 : Number(body.stock),
+          description: (body.description || '').trim(),
+          effect_key: body.effect_key.trim(),
+          role_id: (body.role_id || '').trim() || null,
+          enabled: body.enabled !== false,
+          sort_order: Number(body.sort_order || 50),
+        },
+      });
+      return jsonRes(request, { ok: true, msg: `Saved item ${id}` });
+    }
+
+    if (action === 'delete_shop_item') {
+      if (!body.id) return jsonRes(request, { ok: false, error: 'missing id' }, 400);
+      await sb(`shop_items?id=eq.${encodeURIComponent(body.id)}`, { method: 'DELETE' });
+      return jsonRes(request, { ok: true, msg: `Deleted ${body.id}` });
     }
 
     if (action === 'maintenance') {
       const settings = await getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} });
       settings.maintenance = Boolean(body.enabled);
       await setMeta('settings', settings);
-      return Response.json({ ok: true, settings });
+      return jsonRes(request, { ok: true, settings });
     }
 
     if (action === 'toggle_game') {
-      const game = String(body.game || '').toLowerCase();
+      const g = (body.game || '').toLowerCase();
       const settings = await getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} });
-      const cur = Array.isArray(settings.disabled_games) ? settings.disabled_games : [];
-      settings.disabled_games = cur.includes(game) ? cur.filter((x) => x !== game) : [...cur, game];
+      const list = Array.isArray(settings.disabled_games) ? settings.disabled_games : [];
+      settings.disabled_games = list.includes(g) ? list.filter((x) => x !== g) : [...list, g];
       await setMeta('settings', settings);
-      return Response.json({ ok: true, settings });
+      return jsonRes(request, { ok: true, settings });
     }
 
     if (action === 'market_shock') {
-      const stock = String(body.stock || '').toLowerCase();
+      const sid = (body.stock || '').toLowerCase();
       const pct = Math.max(-50, Math.min(80, Number(body.pct || 0)));
       const settings = await getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} });
       settings.market_bias = settings.market_bias || {};
-      settings.market_bias[stock] = { hr: Math.floor(Date.now() / 3600000), pct };
+      settings.market_bias[sid] = { hr: Math.floor(Date.now() / 3600000), pct };
       await setMeta('settings', settings);
-      return Response.json({ ok: true, msg: `${stock} shifted ${pct >= 0 ? '+' : ''}${pct}%`, settings });
+      return jsonRes(request, { ok: true, msg: `Shocked ${sid} by ${pct >= 0 ? '+' : ''}${pct}%` });
     }
 
     if (action === 'reset_crown') {
       await setMeta('crown', { holder_id: null, holder_name: null, price: 2000, steals: 0 });
-      return Response.json({ ok: true, msg: 'crown reset' });
-    }
-
-    // ===== RODENT CATCHER ADMIN CONTROLS =====
-    if (action === 'save_catch_settings') {
-      const settings = await getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} });
-      if (body.catch_channel_id !== undefined) settings.catch_channel_id = String(body.catch_channel_id).trim();
-      if (body.spawn_chance !== undefined) settings.spawn_chance = Math.max(5, Math.min(100, Number(body.spawn_chance)));
-      if (body.ai_rares !== undefined) settings.ai_rares = Boolean(body.ai_rares);
-      await setMeta('settings', settings);
-      return Response.json({ ok: true, msg: 'catch settings saved', settings });
-    }
-
-    if (action === 'force_spawn') {
-      const params = new URLSearchParams({ spawn: SETUP_SECRET, force: '1' });
-      if (body.channelId) params.set('channel', String(body.channelId).trim());
-      if (body.tier) params.set('tier', String(body.tier).trim());
-      if (body.species) params.set('species', String(body.species).trim());
-      const r = await fetch(`${origin}/api/jr?${params.toString()}`);
-      const j = await r.json();
-      if (!r.ok || !j.ok) return Response.json({ ok: false, error: j.error || 'spawn failed' }, { status: 400 });
-      return Response.json({ ok: true, msg: `spawned ${j.spawned} (${j.tier})` });
-    }
-
-    if (action === 'upsert_species') {
-      const id = String(body.id || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
-      if (!id || !body.name) return Response.json({ ok: false, error: 'id and name required' }, { status: 400 });
-      await sb('rodent_species', {
-        method: 'POST',
-        prefer: 'resolution=merge-duplicates',
-        body: {
-          id,
-          name: String(body.name).trim(),
-          tier: String(body.tier || 'common').toLowerCase(),
-          power: Math.max(1, Number(body.power || 15)),
-          sell_value: Math.max(10, Number(body.sell_value || 50)),
-          wiki_category: body.wiki_category ? String(body.wiki_category).trim() : 'Category:Pet_rats',
-          image_url: body.image_url ? String(body.image_url).trim() : null,
-          ai_prompt: body.ai_prompt ? String(body.ai_prompt).trim() : null,
-          caption: String(body.caption || '').trim(),
-          enabled: body.enabled !== false,
-        },
-      });
-      return Response.json({ ok: true, msg: `saved species ${id}` });
-    }
-
-    if (action === 'delete_species') {
-      const id = String(body.id || '').trim();
-      await sb(`rodent_species?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
-      return Response.json({ ok: true, msg: `deleted ${id}` });
-    }
-
-    // ===== SHOP MANAGER (UNLIMITED ITEMS & STOCK) =====
-    if (action === 'upsert_shop_item') {
-      const id = String(body.id || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
-      if (!id || !body.name) return Response.json({ ok: false, error: 'id and name required' }, { status: 400 });
-      await sb('shop_items', {
-        method: 'POST',
-        prefer: 'resolution=merge-duplicates',
-        body: {
-          id,
-          name: String(body.name).trim(),
-          category: String(body.category || 'gear').toLowerCase(),
-          price: Math.max(1, Number(body.price || 500)),
-          stock: body.stock === '' || body.stock === undefined ? -1 : Number(body.stock),
-          description: String(body.description || '').trim(),
-          effect_key: String(body.effect_key || 'role').trim(),
-          role_id: body.role_id ? String(body.role_id).trim() : null,
-          enabled: body.enabled !== false,
-          sort_order: Number(body.sort_order || 50),
-        },
-      });
-      return Response.json({ ok: true, msg: `saved shop item ${id}` });
-    }
-
-    if (action === 'delete_shop_item') {
-      const id = String(body.id || '').trim();
-      await sb(`shop_items?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
-      return Response.json({ ok: true, msg: `deleted ${id}` });
+      return jsonRes(request, { ok: true, msg: 'Crown reset to 2,000 cheese chips' });
     }
 
     if (action === 'announce') {
-      const { channelId, title, message, color } = body;
-      if (!channelId || !message) return Response.json({ ok: false, error: 'channelId and message required' }, { status: 400 });
-      const embed = { description: message.slice(0, 3500), color: parseInt(String(color || 'eab308').replace('#', ''), 16) || 0xeab308 };
-      if (title) embed.title = title.slice(0, 200);
-      const r = await fetch(`https://discord.com/api/v10/channels/${encodeURIComponent(channelId)}/messages`, {
+      const ch = (body.channelId || '').trim(), msg = (body.message || '').trim();
+      if (!ch || !msg) return jsonRes(request, { ok: false, error: 'channelId and message required' }, 400);
+      const title = (body.title || '').trim();
+      const text = title ? `### ${title}\n${msg}` : msg;
+      const r = await fetch(`https://discord.com/api/v10/channels/${encodeURIComponent(ch)}/messages`, {
         method: 'POST',
         headers: { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ embeds: [embed] }),
+        body: JSON.stringify({ flags: 32768, components: [{ type: 10, content: text.slice(0, 3900) }] }),
       });
-      if (!r.ok) return Response.json({ ok: false, error: `discord ${r.status}` }, { status: 400 });
-      return Response.json({ ok: true, msg: 'sent to channel' });
+      if (!r.ok) return jsonRes(request, { ok: false, error: `Discord ${r.status} (check channel ID and bot perms)` }, 400);
+      return jsonRes(request, { ok: true, msg: 'Posted announcement' });
     }
 
-    return Response.json({ ok: false, error: 'unknown action' }, { status: 400 });
+    return jsonRes(request, { ok: false, error: 'unknown action' }, 400);
   } catch (err) {
-    return Response.json({ ok: false, error: err.message }, { status: 500 });
+    return jsonRes(request, { ok: false, error: err.message }, 500);
   }
 }
