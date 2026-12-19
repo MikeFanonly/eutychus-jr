@@ -400,7 +400,7 @@ function shimmerSweep(W, H, f, accent) {
 
 // BRIGHT CREAMY CHEDDAR FRAME (Positive / Earn / Honest / Gear)
 function brightFrame(W, H, tag, accent, body, shimmerFrame = -1) {
-  return `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
+  return `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
     <defs>
       <linearGradient id="bgB" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0%" stop-color="#fff8e7"/>
@@ -421,7 +421,7 @@ function brightFrame(W, H, tag, accent, body, shimmerFrame = -1) {
 
 // DARK ESPRESSO & CHEDDAR FRAME (Shady / Casino / Duel / Outlaw / Market)
 function darkFrame(W, H, tag, accent, body, shimmerFrame = -1) {
-  return `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
+  return `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
     <defs>
       <linearGradient id="bgD" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0%" stop-color="#1a130c"/>
