@@ -532,23 +532,7 @@ const _cache = new Map();
 const cacheGet = (k) => { const h = _cache.get(k); return h && h.exp > Date.now() ? h.v : null; };
 const cacheSet = (k, v, ttlMs) => { _cache.set(k, { v, exp: Date.now() + ttlMs }); return v; };
 
-async function getAppEmojis() {
-  const hit = cacheGet('app_emojis');
-  if (hit) return hit;
-  try {
-    const res = await fetch(`https://discord.com/api/v10/applications/${APP_ID}/emojis`, {
-      headers: { Authorization: `Bot ${BOT_TOKEN}` },
-      signal: AbortSignal.timeout(1800),
-    });
-    if (!res.ok) return cacheSet('app_emojis', {}, 120_000);
-    const data = await res.json();
-    const map = {};
-    for (const e of (data.items || [])) map[e.name] = { id: e.id, name: e.name, animated: Boolean(e.animated) };
-    return cacheSet('app_emojis', map, 600_000);
-  } catch {
-    return cacheSet('app_emojis', {}, 120_000);
-  }
-}
+async function getAppEmojis() { return {}; }
 
 function emTxt(map, name, fallback = '') {
   const e = map && map[name];
@@ -3104,19 +3088,40 @@ async function deliverDeferred(ix, result) {
   if (!result || !ix.token) return;
   const base = `https://discord.com/api/v10/webhooks/${APP_ID}/${ix.token}`;
   const isButton = ix.type === 3;
-  if (isButton && result.type === 4) {
-    await fetch(`${base}?with_components=true`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(result.data || {}),
-    });
-  } else {
+  try {
+    if (isButton && result.type === 4) {
+      const r = await fetch(`${base}?with_components=true`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(result.data || {}),
+      });
+      if (r.ok) return;
+    }
     const payload = { flags: result.data?.flags || V2_FLAG, components: result.data?.components || [] };
-    await fetch(`${base}/messages/@original?with_components=true`, {
+    const r = await fetch(`${base}/messages/@original?with_components=true`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    if (r.ok) return;
+    const errTxt = await r.text().catch(() => '');
+    await fetch(`${base}/messages/@original?with_components=true`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        flags: V2_FLAG,
+        components: [{ type: 10, content: `reply fallback (${r.status}): ${errTxt.slice(0, 220)}` }],
+      }),
+    }).catch(() => {});
+  } catch (e) {
+    await fetch(`${base}/messages/@original?with_components=true`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        flags: V2_FLAG,
+        components: [{ type: 10, content: `deferred error: ${String(e?.message || e).slice(0, 220)}` }],
+      }),
+    }).catch(() => {});
   }
 }
 
@@ -3140,7 +3145,7 @@ export async function POST(request) {
     let timer;
     const raced = await Promise.race([
       work,
-      new Promise((resolve) => { timer = setTimeout(() => resolve(TIMEOUT), 900); }),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(TIMEOUT), 1900); }),
     ]);
     clearTimeout(timer);
 
