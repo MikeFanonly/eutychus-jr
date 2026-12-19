@@ -330,7 +330,7 @@ export async function GET(request) {
     const [users, cases, settings, crown, shopItems, species, spawns] = await Promise.all([
       sb('economy_users?select=user_id,username,wallet,vault,vault_cap,karma,bounty,burrow_level,total_catches,fastest_catch_ms,frozen,frozen_reason,bypass_cooldowns,pass_level,updated_at&order=wallet.desc&limit=100'),
       sb('mod_cases?select=*&order=created_at.desc&limit=40'),
-      getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {}, catch_channel_id: '', spawn_chance: 45 }),
+      getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {}, catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null }),
       getMeta('crown', { holder_id: null, holder_name: null, price: 2000, steals: 0 }),
       sb('shop_items?select=*&order=category.asc,sort_order.asc,price.asc'),
       sb('rodent_species?select=*&order=power.desc'),
@@ -480,10 +480,14 @@ export async function POST(request) {
     if (action === 'save_catch_settings') {
       const settings = await getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} });
       settings.catch_channel_id = (body.catch_channel_id || '').trim();
-      settings.spawn_chance = Math.max(5, Math.min(100, Number(body.spawn_chance || 45)));
+      const minM = Math.max(5, Math.min(120, Number(body.spawn_min_mins || 12)));
+      const maxM = Math.max(minM, Math.min(180, Number(body.spawn_max_mins || 15)));
+      settings.spawn_min_mins = minM;
+      settings.spawn_max_mins = maxM;
+      settings.next_spawn_at = null;
       settings.ai_rares = false;
       await setMeta('settings', settings);
-      return jsonRes(request, { ok: true, msg: 'Saved spawn settings' });
+      return jsonRes(request, { ok: true, msg: `Saved spawn window: ${minM}-${maxM} mins` });
     }
 
     if (action === 'force_spawn') {
