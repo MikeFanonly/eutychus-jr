@@ -202,6 +202,124 @@ function drawPlayingCard(x, y, code) {
   </g>`;
 }
 
+
+// ===== BUILT-IN VECTOR FONT (0 system font dependencies -> never renders □ tofu boxes on Vercel!) =====
+const GLYPHS = {
+  A: [7.2, 'M0.5 10 L3.6 0 L6.7 10 M1.6 6.8 L5.6 6.8'],
+  B: [6.8, 'M0.8 10 L0.8 0 L4.2 0 C6.1 0 6.1 4.6 4.1 4.8 L0.8 4.8 M4.1 4.8 C6.5 4.9 6.5 10 4.3 10 L0.8 10'],
+  C: [6.8, 'M6.0 2.0 C5.3 0.5 4.2 0 3.2 0 C1.2 0 0.6 2.0 0.6 5 C0.6 8.0 1.2 10 3.2 10 C4.4 10 5.4 9.3 6.0 8.0'],
+  D: [7.0, 'M0.8 10 L0.8 0 L3.4 0 C5.8 0 6.4 2.0 6.4 5 C6.4 8.0 5.8 10 3.4 10 Z'],
+  E: [6.2, 'M5.6 0 L0.8 0 L0.8 10 L5.6 10 M0.8 4.9 L4.8 4.9'],
+  F: [5.8, 'M5.3 0 L0.8 0 L0.8 10 M0.8 4.9 L4.6 4.9'],
+  G: [7.2, 'M6.3 2.0 C5.6 0.5 4.6 0 3.5 0 C1.4 0 0.6 2.0 0.6 5 C0.6 8.0 1.4 10 3.6 10 C5.4 10 6.4 8.8 6.4 6.6 L6.4 5.2 L3.8 5.2'],
+  H: [7.0, 'M0.8 0 L0.8 10 M6.2 0 L6.2 10 M0.8 4.9 L6.2 4.9'],
+  I: [3.2, 'M1.6 0 L1.6 10'],
+  J: [5.8, 'M5.0 0 L5.0 7.2 C5.0 9.2 4.0 10 2.6 10 C1.4 10 0.7 9.2 0.5 8.0'],
+  K: [6.8, 'M0.8 0 L0.8 10 M6.0 0 L1.2 5.2 L6.2 10'],
+  L: [5.8, 'M0.8 0 L0.8 10 L5.4 10'],
+  M: [8.6, 'M0.8 10 L0.8 0 L4.3 6.5 L7.8 0 L7.8 10'],
+  N: [7.2, 'M0.8 10 L0.8 0 L6.4 10 L6.4 0'],
+  O: [7.4, 'M3.7 0 C1.4 0 0.6 2.0 0.6 5 C0.6 8.0 1.4 10 3.7 10 C6.0 10 6.8 8.0 6.8 5 C6.8 2.0 6.0 0 3.7 0 Z'],
+  P: [6.6, 'M0.8 10 L0.8 0 L4.1 0 C6.1 0 6.1 5.4 4.1 5.4 L0.8 5.4'],
+  Q: [7.6, 'M3.7 0 C1.4 0 0.6 2.0 0.6 5 C0.6 8.0 1.4 10 3.7 10 C6.0 10 6.8 8.0 6.8 5 C6.8 2.0 6.0 0 3.7 0 Z M4.6 7.4 L7.0 10.4'],
+  R: [6.8, 'M0.8 10 L0.8 0 L4.1 0 C6.1 0 6.1 5.2 4.1 5.2 L0.8 5.2 M3.8 5.2 L6.2 10'],
+  S: [6.6, 'M5.8 1.9 C5.4 0.5 4.4 0 3.2 0 C1.6 0 0.7 1.0 0.7 2.4 C0.7 4.2 2.2 4.6 3.5 5.0 C5.0 5.4 6.0 6.0 6.0 7.6 C6.0 9.1 4.8 10 3.2 10 C1.7 10 0.8 9.2 0.5 7.9'],
+  T: [6.6, 'M0.4 0 L6.2 0 M3.3 0 L3.3 10'],
+  U: [7.0, 'M0.8 0 L0.8 6.8 C0.8 9.0 1.8 10 3.5 10 C5.2 10 6.2 9.0 6.2 6.8 L6.2 0'],
+  V: [7.0, 'M0.5 0 L3.5 10 L6.5 0'],
+  W: [9.2, 'M0.5 0 L2.4 10 L4.6 3.2 L6.8 10 L8.7 0'],
+  X: [6.8, 'M0.7 0 L6.1 10 M6.1 0 L0.7 10'],
+  Y: [6.8, 'M0.6 0 L3.4 5.2 L6.2 0 M3.4 5.2 L3.4 10'],
+  Z: [6.6, 'M0.7 0 L5.9 0 L0.7 10 L5.9 10'],
+  '0': [6.8, 'M3.4 0 C1.4 0 0.7 2.0 0.7 5 C0.7 8.0 1.4 10 3.4 10 C5.4 10 6.1 8.0 6.1 5 C6.1 2.0 5.4 0 3.4 0 Z'],
+  '1': [5.0, 'M1.2 2.0 L2.9 0 L2.9 10 M1.1 10 L4.5 10'],
+  '2': [6.4, 'M0.8 2.4 C1.0 0.8 2.0 0 3.3 0 C4.8 0 5.7 1.0 5.7 2.5 C5.7 4.2 4.4 5.3 0.7 10 L5.9 10'],
+  '3': [6.4, 'M0.9 1.6 C1.4 0.4 2.3 0 3.3 0 C4.8 0 5.6 0.9 5.6 2.3 C5.6 3.7 4.7 4.6 3.2 4.7 C4.9 4.9 5.8 5.9 5.8 7.5 C5.8 9.1 4.7 10 3.2 10 C1.9 10 1.1 9.4 0.7 8.3'],
+  '4': [6.8, 'M4.9 10 L4.9 0 L0.6 6.8 L6.3 6.8'],
+  '5': [6.4, 'M5.5 0 L1.2 0 L0.9 4.6 C1.6 3.9 2.4 3.6 3.3 3.6 C4.9 3.6 5.8 4.8 5.8 6.8 C5.8 8.9 4.7 10 3.1 10 C1.8 10 1.0 9.3 0.7 8.2'],
+  '6': [6.6, 'M5.4 1.4 C4.8 0.4 4.0 0 3.2 0 C1.5 0 0.7 1.9 0.7 5.2 C0.7 8.4 1.6 10 3.4 10 C5.0 10 5.9 8.8 5.9 7.0 C5.9 5.1 4.9 4.0 3.4 4.0 C2.1 4.0 1.2 4.7 0.8 5.7'],
+  '7': [6.2, 'M0.6 0 L5.8 0 L2.2 10'],
+  '8': [6.6, 'M3.3 4.7 C1.8 4.7 1.0 3.7 1.0 2.3 C1.0 0.9 1.9 0 3.3 0 C4.7 0 5.6 0.9 5.6 2.3 C5.6 3.7 4.8 4.7 3.3 4.7 Z M3.3 4.7 C1.6 4.7 0.7 5.8 0.7 7.4 C0.7 9.0 1.7 10 3.3 10 C4.9 10 5.9 9.0 5.9 7.4 C5.9 5.8 5.0 4.7 3.3 4.7 Z'],
+  '9': [6.6, 'M1.2 8.6 C1.8 9.6 2.6 10 3.4 10 C5.1 10 5.9 8.1 5.9 4.8 C5.9 1.6 5.0 0 3.2 0 C1.6 0 0.7 1.2 0.7 3.0 C0.7 4.9 1.7 6.0 3.2 6.0 C4.5 6.0 5.4 5.3 5.8 4.3'],
+  ' ': [3.8, ''],
+  '.': [2.6, 'M1.3 9.2 L1.3 10.0'],
+  ',': [2.8, 'M1.5 9.2 L1.0 11.4'],
+  ':': [2.6, 'M1.3 3.2 L1.3 3.8 M1.3 8.2 L1.3 8.8'],
+  '-': [4.8, 'M0.8 5.4 L4.0 5.4'],
+  '+': [6.0, 'M3.0 2.0 L3.0 8.4 M0.6 5.2 L5.4 5.2'],
+  '=': [6.0, 'M0.7 3.8 L5.3 3.8 M0.7 6.8 L5.3 6.8'],
+  '/': [4.8, 'M4.0 0 L0.8 10'],
+  '|': [2.8, 'M1.4 -0.4 L1.4 10.4'],
+  '%': [7.8, 'M6.6 0.4 L1.2 9.6 M1.9 1.3 A1.1 1.1 0 1 0 1.9 3.5 A1.1 1.1 0 1 0 1.9 1.3 M5.9 6.5 A1.1 1.1 0 1 0 5.9 8.7 A1.1 1.1 0 1 0 5.9 6.5'],
+  '!': [2.8, 'M1.4 0 L1.4 6.8 M1.4 9.2 L1.4 10.0'],
+  '?': [6.0, 'M0.9 2.3 C1.1 0.8 2.0 0 3.2 0 C4.6 0 5.4 0.9 5.4 2.2 C5.4 3.7 4.0 4.3 3.1 5.2 L3.1 6.7 M3.1 9.2 L3.1 10.0'],
+  '#': [7.0, 'M2.3 0.5 L1.5 9.5 M5.5 0.5 L4.7 9.5 M0.6 3.5 L6.4 3.5 M0.4 6.8 L6.2 6.8'],
+  '(': [3.6, 'M2.8 -0.4 C1.0 1.6 1.0 8.4 2.8 10.4'],
+  ')': [3.6, 'M0.8 -0.4 C2.6 1.6 2.6 8.4 0.8 10.4'],
+  '[': [3.6, 'M2.9 -0.4 L1.0 -0.4 L1.0 10.4 L2.9 10.4'],
+  ']': [3.6, 'M0.7 -0.4 L2.6 -0.4 L2.6 10.4 L0.7 10.4'],
+  '_': [6.0, 'M0.5 10.2 L5.5 10.2'],
+  "'": [2.4, 'M1.2 0 L1.2 2.4'],
+  '&': [7.2, 'M6.2 10 L1.5 3.6 C0.8 2.6 1.0 0 2.9 0 C4.3 0 4.8 1.2 4.2 2.4 L1.2 6.0 C0.4 7.2 0.8 10 3.0 10 C4.5 10 5.6 8.8 6.4 6.5'],
+  '$': [6.6, 'M3.3 -0.8 L3.3 10.8 M5.5 2.0 C5.0 0.8 4.2 0.4 3.2 0.4 C1.7 0.4 0.9 1.3 0.9 2.5 C0.9 4.2 2.3 4.6 3.5 5.0 C5.0 5.4 5.8 6.0 5.8 7.5 C5.8 8.9 4.8 9.6 3.3 9.6 C1.9 9.6 1.1 9.0 0.7 7.8'],
+};
+
+function decodeEntities(str) {
+  return str
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+function replaceTextWithPaths(svg) {
+  return svg.replace(/<text\b([^>]*)>([\s\S]*?)<\/text>/g, (_, attrs, rawInner) => {
+    const clean = decodeEntities(rawInner.replace(/<[^>]+>/g, '')).trim();
+    if (!clean) return '';
+    const getAttr = (k, def) => {
+      const m = attrs.match(new RegExp(`${k}="([^"]+)"`));
+      return m ? m[1] : def;
+    };
+    const x = parseFloat(getAttr('x', '0')) || 0;
+    const y = parseFloat(getAttr('y', '0')) || 0;
+    const fill = getAttr('fill', '#ffffff');
+    const size = parseFloat(getAttr('font-size', '14')) || 14;
+    const weight = parseInt(getAttr('font-weight', '600'), 10) || 600;
+    const anchor = getAttr('text-anchor', 'start');
+    const ls = parseFloat(getAttr('letter-spacing', '0')) || 0;
+
+    const scale = (size * 0.72) / 10;
+    const gap = 1.35 + (ls / Math.max(0.1, scale));
+    const upper = clean.toUpperCase();
+    const chars = [...upper];
+
+    let totalUnits = 0;
+    for (let i = 0; i < chars.length; i++) {
+      const g = GLYPHS[chars[i]] || GLYPHS[' '];
+      totalUnits += g[0] + (i < chars.length - 1 ? gap : 0);
+    }
+    const totalPx = totalUnits * scale;
+    let startX = x;
+    if (anchor === 'middle') startX = x - totalPx / 2;
+    else if (anchor === 'end') startX = x - totalPx;
+    const topY = y - 10 * scale;
+    const strokeW = weight >= 800 ? 1.55 : weight >= 700 ? 1.32 : 1.08;
+
+    let cursor = 0;
+    const parts = [];
+    for (let i = 0; i < chars.length; i++) {
+      const g = GLYPHS[chars[i]] || GLYPHS[' '];
+      if (g[1]) {
+        parts.push(`<g transform="translate(${cursor.toFixed(2)},0)"><path d="${g[1]}"/></g>`);
+      }
+      cursor += g[0] + gap;
+    }
+
+    return `<g transform="translate(${startX.toFixed(2)},${topY.toFixed(2)}) scale(${scale.toFixed(4)})" fill="none" stroke="${fill}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round">${parts.join('')}</g>`;
+  });
+}
+
 // ===== ENCODERS =====
 async function renderGif(frames, width, height, { repeat = -1 } = {}) {
   const sharpMod = await import('sharp');
@@ -213,7 +331,7 @@ async function renderGif(frames, width, height, { repeat = -1 } = {}) {
 
     const rawFrames = await Promise.all(
       frames.map(async (f) => {
-        const { data } = await sharp(Buffer.from(f.svg))
+        const { data } = await sharp(Buffer.from(replaceTextWithPaths(f.svg)))
           .resize(width, height)
           .ensureAlpha()
           .raw()
@@ -240,7 +358,7 @@ async function renderGif(frames, width, height, { repeat = -1 } = {}) {
     });
   } catch {
     const last = frames[frames.length - 1];
-    const png = await sharp(Buffer.from(last.svg)).png().toBuffer();
+    const png = await sharp(Buffer.from(replaceTextWithPaths(last.svg))).png().toBuffer();
     return new Response(png, { status: 200, headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } });
   }
 }
@@ -249,7 +367,7 @@ async function renderPng(svg) {
   try {
     const sharpMod = await import('sharp');
     const sharp = sharpMod.default || sharpMod;
-    const png = await sharp(Buffer.from(svg)).png().toBuffer();
+    const png = await sharp(Buffer.from(replaceTextWithPaths(svg))).png().toBuffer();
     return new Response(png, {
       status: 200,
       headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store, no-cache, must-revalidate' },
@@ -301,7 +419,7 @@ function buildSlotsFrames(sp) {
       return `<rect x="${bx}" y="48" width="114" height="104" rx="10" fill="#0d0d11" stroke="${stroke}" stroke-width="${locked ? 2.5 : 1.5}"/>${slotIcon(code, bx + 57, 100)}`;
     }).join('');
     frames.push({
-      delay: done ? 1600 : 120,
+      delay: done ? 4500 : 130,
       svg: darkFrame(W, H, 'ALLEY SLOTS', accent, `${boxes}<text x="${W / 2}" y="188" text-anchor="middle" fill="${done ? accent : '#a1a1aa'}" font-size="18" font-weight="800" font-family="sans-serif">${esc(foot)}</text>`),
     });
   }
@@ -324,7 +442,7 @@ function buildCoinFrames(sp) {
     const accent = done ? (won ? '#22c55e' : '#e11d48') : '#eab308';
     const label = done ? (won ? `+${num(diff)} CHIPS` : `-${num(Math.abs(diff))} CHIPS`) : `PICKED ${pick}`;
     frames.push({
-      delay: done ? 1600 : 105,
+      delay: done ? 4500 : 115,
       svg: darkFrame(W, H, 'COIN TOSS', accent, `
         <ellipse cx="148" cy="176" rx="${Math.max(14, rx * 0.7)}" ry="6" fill="#000" opacity="0.45"/>
         <ellipse cx="148" cy="${cy}" rx="${rx}" ry="52" fill="#eab308" stroke="#fef08a" stroke-width="3"/>
@@ -355,7 +473,7 @@ function buildDiceFrames(sp) {
     const accent = done ? (won ? '#22c55e' : '#e11d48') : '#a855f7';
     const sub = done ? (won ? `WIN  +${num(diff)} CHIPS` : `LOSS  -${num(Math.abs(diff))} CHIPS`) : `BET: ${pick}`;
     frames.push({
-      delay: done ? 1600 : 115,
+      delay: done ? 4500 : 130,
       svg: darkFrame(W, H, 'BACK-ALLEY DICE', accent, `
         ${drawDie(done ? 114 : 96 + f * 3, 114, v1, a1, accent)}
         ${drawDie(done ? 202 : 220 - f * 3, 114, v2, a2, accent)}
@@ -383,7 +501,7 @@ function buildTrapFrames(sp) {
     const accent = done ? (won ? '#22c55e' : '#e11d48') : '#f59e0b';
     const barW = Math.round(420 * (snapped ? 0.78 : prog));
     frames.push({
-      delay: done ? 1600 : 115,
+      delay: done ? 4500 : 130,
       svg: darkFrame(W, H, 'MOUSETRAP CRASH', accent, `
         <g transform="translate(${snapped ? 5 : 0},0)">
           <rect x="40" y="64" width="130" height="72" rx="8" fill="#27201a" stroke="#574738" stroke-width="2"/>
@@ -431,7 +549,7 @@ function buildCupsFrames(sp) {
       const lift = f * 18;
       const cupsSvg = [0, 1, 2].map((i) => drawCup(xs[i], 130 - lift, i + 1, i === endIdx ? '#22c55e' : (i === pickedIdx ? '#e11d48' : null))).join('');
       frames.push({
-        delay: f === 3 ? 1800 : 120,
+        delay: f === 3 ? 4500 : 140,
         svg: darkFrame(W, H, 'SHELL GAME', accent, `${iconCheese(xs[endIdx], 150, 0.8)}${cupsSvg}<text x="${W / 2}" y="206" text-anchor="middle" fill="${accent}" font-size="17" font-weight="800" font-family="sans-serif">${won ? `FOUND IT  +${num(diff)} CHIPS` : `UNDER CUP ${endIdx + 1}  -${num(Math.abs(diff))} CHIPS`}</text>`),
       });
     }
@@ -463,7 +581,7 @@ function buildCupsFrames(sp) {
     }
   }
   frames.push({
-    delay: 2000,
+    delay: 4500,
     svg: darkFrame(W, H, 'SHELL GAME  -  PICK A CUP', '#eab308', `${[0, 1, 2].map((s) => drawCup(xs[s], 130, s + 1, '#eab308')).join('')}<text x="${W / 2}" y="206" text-anchor="middle" fill="#f4f4f5" font-size="15" font-weight="800" font-family="sans-serif">WHERE DID THE CHIP LAND? TAP BELOW</text>`),
   });
   return { frames, W, H, repeat: -1 };
@@ -483,7 +601,7 @@ function buildHeistFrames(sp) {
     const accent = done ? (won ? '#22c55e' : '#e11d48') : '#a855f7';
     const title = done ? (won ? `CLEAN HIT  +${num(diff)} CHIPS` : `BUSTED  -${num(Math.abs(diff))} CHIPS`) : 'BYPASSING SECURITY...';
     frames.push({
-      delay: done ? 1600 : 115,
+      delay: done ? 4500 : 130,
       svg: darkFrame(W, H, kind, accent, `
         <g transform="translate(106,112)">
           <circle r="44" fill="#101014" stroke="${accent}" stroke-width="3"/>
@@ -540,7 +658,7 @@ function buildDailyFrames(sp) {
         <text x="${bx + 28}" y="120" text-anchor="middle" fill="${fg}" font-size="22" font-weight="800" font-family="sans-serif">${day}</text>`;
     }).join('');
     frames.push({
-      delay: done ? 1600 : 120,
+      delay: done ? 4500 : 130,
       svg: brightFrame(W, H, `DAILY STREAK  ${streak}/7`, '#d97706', `${boxes}<text x="26" y="182" fill="#1c1917" font-size="22" font-weight="800" font-family="sans-serif">${done ? `+${num(pay)} CHIPS CLAIMED` : 'CHECKING STREAK...'}</text>`),
     });
   }
@@ -557,7 +675,7 @@ function buildWorkFrames(sp) {
     const pct = Math.round(((f + 1) / 8) * 100);
     const wheels = [0, 1, 2].map((i) => iconCheese(((70 + i * 150 + f * 38) % 440) + 30, 94, 0.72)).join('');
     frames.push({
-      delay: done ? 1600 : 115,
+      delay: done ? 4500 : 130,
       svg: brightFrame(W, H, 'BURROW SHIFT', '#15803d', `
         <rect x="26" y="114" width="448" height="12" rx="6" fill="#e7decb"/>
         <rect x="26" y="114" width="${Math.round(448 * (pct / 100))}" height="12" rx="6" fill="#16a34a"/>
@@ -580,7 +698,7 @@ function buildForageFrames(sp) {
   for (let f = 0; f < 8; f++) {
     const done = f === 7;
     frames.push({
-      delay: done ? 1600 : 110,
+      delay: done ? 4500 : 125,
       svg: brightFrame(W, H, 'BURROW FORAGE', accent, `
         <circle cx="112" cy="116" r="52" fill="#f5efe2" stroke="#dfd4be" stroke-width="2"/>
         ${!done ? `<circle cx="112" cy="116" r="${14 + f * 6}" fill="none" stroke="${accent}" stroke-width="2.5" opacity="${(1 - f / 8).toFixed(2)}"/>` : iconCheese(112, 118, tier === 'legend' ? 1.15 : 0.95, tier === 'rare' ? '#38bdf8' : '#f59e0b', accent)}
@@ -619,7 +737,7 @@ function buildVaultFrames(sp) {
       <text x="166" y="178" fill="${isDep ? '#57534e' : '#a1a1aa'}" font-size="13" font-weight="700" font-family="sans-serif">VAULT: ${num(curV)} / ${num(cap)}</text>
     `;
     frames.push({
-      delay: f === 7 ? 1600 : 110,
+      delay: f === 7 ? 4500 : 125,
       svg: isDep ? brightFrame(W, H, 'VAULT DEPOSIT', accent, body) : darkFrame(W, H, 'VAULT WITHDRAW', accent, body),
     });
   }
@@ -658,9 +776,9 @@ function buildMarketGifFrames(biasMap) {
   });
 
   const frames = [];
-  for (let f = 0; f < 8; f++) {
-    const visiblePts = f < 5 ? Math.min(12, 4 + f * 2) : 12;
-    const pulseR = f === 5 ? 4.5 : f === 6 ? 7 : f === 7 ? 5 : 4;
+  for (let f = 0; f < 4; f++) {
+    const visiblePts = 12;
+    const pulseR = f === 0 ? 4.5 : f === 1 ? 6.5 : f === 2 ? 8 : 5.5;
     const cards = series.map((s, idx) => {
       const x = 22 + (idx % 2) * 274, y = 74 + Math.floor(idx / 2) * 136;
       const span = Math.max(1, s.maxP - s.minP);
@@ -679,12 +797,12 @@ function buildMarketGifFrames(biasMap) {
         <text x="${x + 221}" y="${y + 26}" text-anchor="middle" fill="${pctCol}" font-size="12" font-weight="800" font-family="sans-serif">${s.pct >= 0 ? '+' : ''}${s.pct}%</text>
         <text x="${x + 248}" y="${y + 46}" text-anchor="end" fill="#71717a" font-size="10" font-family="sans-serif">${s.minP}-${s.maxP}</text>
         <polyline fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${ptsStr}"/>
-        <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="${pulseR}" fill="${s.color}" opacity="${f >= 5 ? 0.35 : 0.9}"/>
+        <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="${pulseR}" fill="${s.color}" opacity="${f === 2 ? 0.25 : 0.45}"/>
         <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="3.5" fill="#ffffff"/>
       `;
     }).join('');
     frames.push({
-      delay: f < 5 ? 140 : 320,
+      delay: 650,
       svg: `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
         <rect width="${W}" height="${H}" rx="16" fill="#0f0f13"/>
         <rect x="6" y="6" width="${W - 12}" height="${H - 12}" rx="12" fill="none" stroke="#262634" stroke-width="1.5"/>
@@ -710,7 +828,7 @@ function buildStaticSvg(view, data) {
       const stockTxt = Number(it.stock) < 0 ? 'in stock' : `${it.stock} left`;
       return `
         <rect x="28" y="${y}" width="664" height="42" rx="8" fill="#ffffff" stroke="#e4dac8"/>
-        <text x="46" y="${y + 18}" fill="#1c1917" font-size="14" font-weight="700" font-family="sans-serif">${esc(it.name)}  <tspan fill="#78716c" font-size="11">[${esc(stockTxt)}]</tspan></text>
+        <text x="46" y="${y + 18}" fill="#1c1917" font-size="14" font-weight="700" font-family="sans-serif">${esc(it.name)} [${esc(stockTxt)}]</text>
         <text x="46" y="${y + 34}" fill="#78716c" font-size="11" font-family="sans-serif">${esc(String(it.description || '').slice(0, 66))}</text>
         <text x="676" y="${y + 26}" text-anchor="end" fill="#b45309" font-size="14" font-weight="800" font-family="sans-serif">${num(it.price)} chips</text>
       `;
@@ -737,7 +855,7 @@ function buildStaticSvg(view, data) {
       return `
         <rect x="28" y="${y}" width="664" height="39" rx="8" fill="#ffffff" stroke="#e4dac8"/>
         <text x="46" y="${y + 25}" fill="${rankCol}" font-size="15" font-weight="800" font-family="sans-serif">#${i + 1}</text>
-        <text x="86" y="${y + 25}" fill="#1c1917" font-size="14" font-weight="700" font-family="sans-serif">${esc(r.name.slice(0, 20))}<tspan fill="#dc2626" font-size="11">${esc(tagStr)}</tspan></text>
+        <text x="86" y="${y + 25}" fill="#1c1917" font-size="14" font-weight="700" font-family="sans-serif">${esc(r.name.slice(0, 20))}${esc(tagStr)}</text>
         <text x="676" y="${y + 25}" text-anchor="end" fill="#b45309" font-size="15" font-weight="800" font-family="sans-serif">${num(r.total)} chips</text>
       `;
     }).join('');
@@ -1149,7 +1267,7 @@ function buildSquadFrames(sp) {
       const w1 = Math.round(320 * (r1 / maxR) * prog), w2 = Math.round(320 * (r2 / maxR) * prog);
       const accent = f === 5 ? (won ? '#22c55e' : '#e11d48') : '#f59e0b';
       frames.push({
-        delay: f === 5 ? 1600 : 115,
+        delay: f === 5 ? 4500 : 135,
         svg: darkFrame(W, H, 'RODENT SQUAD CLASH', accent, `
           <text x="34" y="76" fill="#f4f4f5" font-size="14" font-weight="800" font-family="sans-serif">${esc(p1)} (${r1})</text>
           <rect x="34" y="84" width="320" height="16" rx="8" fill="#242430"/><rect x="34" y="84" width="${w1}" height="16" rx="8" fill="#22c55e"/>
@@ -1166,7 +1284,7 @@ function buildSquadFrames(sp) {
     const xPos = 64 + f * 58;
     const done = f === 5;
     frames.push({
-      delay: done ? 1600 : 120,
+      delay: done ? 4500 : 130,
       svg: brightFrame(W, H, 'SQUAD EXPEDITION', '#15803d', `
         <rect x="32" y="114" width="436" height="10" rx="5" fill="#e7decb"/>
         <rect x="32" y="114" width="${Math.round(436 * ((f + 1) / 6))}" height="10" rx="5" fill="#16a34a"/>
@@ -1195,13 +1313,13 @@ export async function GET(request) {
   if (anim === 'vault') { const g = buildVaultFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
   if (anim === 'bj') return renderPng(buildBlackjackSvg(searchParams));
   if (anim === 'rodent') return renderPng(buildRodentFallbackSvg(searchParams));
-  if (anim === 'inv') { const g = buildInvFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
-  if (anim === 'shopview') { const g = buildShopViewFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
-  if (anim === 'dig') { const g = buildDigFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
-  if (anim === 'haggle') { const g = buildHaggleFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
-  if (anim === 'kitchen') { const g = buildKitchenFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
-  if (anim === 'safe') { const g = buildSafeFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
-  if (anim === 'duel') { const g = buildDuelFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'inv') { const g = buildInvFrames(searchParams); return renderPng(g.frames[g.frames.length - 1].svg); }
+  if (anim === 'shopview') { const g = buildShopViewFrames(searchParams); return renderPng(g.frames[0].svg); }
+  if (anim === 'dig') { const g = buildDigFrames(searchParams); return renderPng(g.frames[g.frames.length - 1].svg); }
+  if (anim === 'haggle') { const g = buildHaggleFrames(searchParams); return renderPng(g.frames[g.frames.length - 1].svg); }
+  if (anim === 'kitchen') { const g = buildKitchenFrames(searchParams); return renderPng(g.frames[g.frames.length - 1].svg); }
+  if (anim === 'safe') { const g = buildSafeFrames(searchParams); return renderPng(g.frames[g.frames.length - 1].svg); }
+  if (anim === 'duel') { const g = buildDuelFrames(searchParams); return renderPng(g.frames[g.frames.length - 1].svg); }
   if (anim === 'squad') { const g = buildSquadFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
 
   const rawView = (searchParams.get('view') || 'wallet').toLowerCase();
