@@ -833,6 +833,352 @@ function buildStaticSvg(view, data) {
   </svg>`;
 }
 
+
+// ===== NEW ANIMATED RENDERERS (INV, SHOP, DIG, HAGGLE, KITCHEN, SAFE, DUEL, SQUAD) =====
+function buildInvFrames(sp) {
+  const W = 540, H = 230;
+  const tab = (sp.get('tab') || 'items').toLowerCase();
+  const name = (sp.get('n') || 'member').slice(0, 18);
+  const dark = sp.get('dark') === '1';
+  const fwrap = (tag, accent, body) => (dark ? darkFrame(W, H, tag, accent, body) : brightFrame(W, H, tag, accent, body));
+  const ink = dark ? '#f4f4f5' : '#1c1917';
+  const muted = dark ? '#9ca3af' : '#78716c';
+  const boxBg = dark ? '#1a1a23' : '#f7f2e8';
+  const boxStroke = dark ? '#2e2e3d' : '#e2d8c5';
+
+  if (tab === 'zoo') {
+    const disc = Number(sp.get('disc') || 0), tot = Math.max(1, Number(sp.get('tot') || 20));
+    const cat = Number(sp.get('cat') || 0), score = Number(sp.get('sc') || 0);
+    const fast = sp.get('fast') || '-';
+    const frames = [];
+    for (let f = 0; f < 6; f++) {
+      const pct = clamp((disc / tot) * ((f + 1) / 6), 0, 1);
+      const barW = Math.round(320 * pct);
+      const bob = f % 2 === 0 ? -3 : 2;
+      frames.push({
+        delay: f === 5 ? 1600 : 120,
+        svg: fwrap(`${name.toUpperCase()}  -  RODENT ZOO`, '#0284c7', `
+          <circle cx="96" cy="118" r="48" fill="${boxBg}" stroke="#0284c7" stroke-width="2.5"/>
+          ${iconRat(96, 120 + bob, 1.45)}
+          <text x="172" y="74" fill="${muted}" font-size="11" font-weight="700" font-family="sans-serif">DEX PROGRESS</text>
+          <text x="492" y="74" text-anchor="end" fill="#0284c7" font-size="13" font-weight="800" font-family="sans-serif">${disc} / ${tot} SPECIES</text>
+          <rect x="172" y="84" width="320" height="12" rx="6" fill="${boxStroke}"/>
+          <rect x="172" y="84" width="${barW}" height="12" rx="6" fill="#0284c7"/>
+          <rect x="172" y="114" width="100" height="68" rx="9" fill="${boxBg}" stroke="${boxStroke}"/>
+          <text x="184" y="135" fill="${muted}" font-size="10" font-weight="700" font-family="sans-serif">CAUGHT</text>
+          <text x="184" y="166" fill="${ink}" font-size="22" font-weight="800" font-family="sans-serif">${num(cat)}</text>
+          <rect x="282" y="114" width="100" height="68" rx="9" fill="${boxBg}" stroke="${boxStroke}"/>
+          <text x="294" y="135" fill="${muted}" font-size="10" font-weight="700" font-family="sans-serif">SCORE</text>
+          <text x="294" y="166" fill="#d97706" font-size="20" font-weight="800" font-family="sans-serif">${num(score)}</text>
+          <rect x="392" y="114" width="100" height="68" rx="9" fill="${boxBg}" stroke="${boxStroke}"/>
+          <text x="404" y="135" fill="${muted}" font-size="10" font-weight="700" font-family="sans-serif">FASTEST</text>
+          <text x="404" y="166" fill="#16a34a" font-size="18" font-weight="800" font-family="sans-serif">${esc(fast)}</text>
+        `),
+      });
+    }
+    return { frames, W, H, repeat: -1 };
+  }
+
+  if (tab === 'ach') {
+    const unlocked = Number(sp.get('u') || 0), total = Math.max(1, Number(sp.get('t2') || 7));
+    const frames = [];
+    for (let f = 0; f < 6; f++) {
+      const lit = Math.min(unlocked, Math.ceil(((f + 1) / 6) * unlocked));
+      const badges = Array.from({ length: total }, (_, i) => {
+        const bx = 34 + i * 68;
+        const on = i < lit;
+        return `<rect x="${bx}" y="82" width="56" height="64" rx="10" fill="${on ? '#fef3c7' : boxBg}" stroke="${on ? '#d97706' : boxStroke}" stroke-width="${on ? 2 : 1.5}"/>
+          ${on ? iconCrown(bx + 28, 114, 0.62) : `<circle cx="${bx + 28}" cy="114" r="10" fill="${boxStroke}"/>`}`;
+      }).join('');
+      frames.push({
+        delay: f === 5 ? 1600 : 120,
+        svg: fwrap(`${name.toUpperCase()}  -  ACHIEVEMENTS`, '#15803d', `
+          ${badges}
+          <text x="34" y="186" fill="${ink}" font-size="20" font-weight="800" font-family="sans-serif">${unlocked} / ${total} UNLOCKED</text>
+        `),
+      });
+    }
+    return { frames, W, H, repeat: -1 };
+  }
+
+  const wallet = Number(sp.get('w') || 0), vault = Number(sp.get('v') || 0);
+  const crates = Number(sp.get('cr') || 0), lures = Number(sp.get('lu') || 0), gear = Number(sp.get('gr') || 0);
+  const frames = [];
+  for (let f = 0; f < 6; f++) {
+    const pulse = 0.4 + 0.55 * Math.abs(Math.sin((f / 5) * Math.PI));
+    const bob = f % 2 === 0 ? -3 : 2;
+    frames.push({
+      delay: f === 5 ? 1500 : 140,
+      svg: fwrap(`${name.toUpperCase()}  -  INVENTORY`, '#d97706', `
+        <g transform="translate(88,${118 + bob})">
+          <rect x="-36" y="-30" width="72" height="60" rx="10" fill="${dark ? '#231e18' : '#fef3c7'}" stroke="#d97706" stroke-width="2.5"/>
+          <line x1="-36" y1="-6" x2="36" y2="-6" stroke="#d97706" stroke-width="2.5"/>
+          <rect x="-10" y="-13" width="20" height="14" rx="3" fill="#d97706"/>
+          <circle cx="0" cy="-42" r="5" fill="#f59e0b" opacity="${pulse.toFixed(2)}"/>
+        </g>
+        <rect x="162" y="54" width="168" height="66" rx="9" fill="${boxBg}" stroke="${boxStroke}"/>
+        <text x="176" y="75" fill="${muted}" font-size="10" font-weight="700" font-family="sans-serif">WALLET</text>
+        <text x="176" y="106" fill="#d97706" font-size="22" font-weight="800" font-family="sans-serif">${num(wallet)}</text>
+        <rect x="342" y="54" width="168" height="66" rx="9" fill="${boxBg}" stroke="${boxStroke}"/>
+        <text x="356" y="75" fill="${muted}" font-size="10" font-weight="700" font-family="sans-serif">VAULT</text>
+        <text x="356" y="106" fill="${ink}" font-size="22" font-weight="800" font-family="sans-serif">${num(vault)}</text>
+        <rect x="162" y="132" width="108" height="64" rx="9" fill="${boxBg}" stroke="${boxStroke}"/>
+        <text x="174" y="152" fill="${muted}" font-size="10" font-weight="700" font-family="sans-serif">GEAR</text>
+        <text x="174" y="182" fill="${ink}" font-size="20" font-weight="800" font-family="sans-serif">${gear}</text>
+        <rect x="282" y="132" width="108" height="64" rx="9" fill="${boxBg}" stroke="${boxStroke}"/>
+        <text x="294" y="152" fill="${muted}" font-size="10" font-weight="700" font-family="sans-serif">CRATES</text>
+        <text x="294" y="182" fill="#9333ea" font-size="20" font-weight="800" font-family="sans-serif">${crates}</text>
+        <rect x="402" y="132" width="108" height="64" rx="9" fill="${boxBg}" stroke="${boxStroke}"/>
+        <text x="414" y="152" fill="${muted}" font-size="10" font-weight="700" font-family="sans-serif">LURES</text>
+        <text x="414" y="182" fill="#16a34a" font-size="20" font-weight="800" font-family="sans-serif">${lures}</text>
+      `),
+    });
+  }
+  return { frames, W, H, repeat: 0 };
+}
+
+function buildShopViewFrames(sp) {
+  const W = 540, H = 200;
+  const cat = (sp.get('cat') || 'gear').toLowerCase();
+  const wallet = Number(sp.get('w') || 0);
+  const page = Number(sp.get('pg') || 1), maxP = Number(sp.get('mp') || 1);
+  const dark = cat === 'blackmarket';
+  const titles = { gear: 'GEAR & UPGRADES', rodent: 'BAIT & CRATES', blackmarket: 'BLACK MARKET', roles: 'SERVER ROLES' };
+  const accent = dark ? '#a855f7' : cat === 'rodent' ? '#0284c7' : '#d97706';
+  const ink = dark ? '#f4f4f5' : '#1c1917';
+  const muted = dark ? '#9ca3af' : '#78716c';
+  const frames = [];
+
+  for (let f = 0; f < 6; f++) {
+    const scanX = 28 + f * 96;
+    const bob = f % 2 === 0 ? -3 : 2;
+    const icon = dark ? iconDiamond(88, 106 + bob, 1.25) : cat === 'rodent' ? iconRat(88, 108 + bob, 1.35) : cat === 'roles' ? iconCrown(88, 106 + bob, 1.25) : iconCheese(88, 106 + bob, 1.25);
+    const body = `
+      <circle cx="88" cy="108" r="46" fill="${dark ? '#1c1824' : '#f5efe2'}" stroke="${accent}" stroke-width="2.5"/>
+      ${icon}
+      <text x="162" y="84" fill="${ink}" font-size="26" font-weight="800" font-family="sans-serif">${esc(titles[cat] || 'CHEESE SHOP')}</text>
+      <text x="162" y="114" fill="${accent}" font-size="18" font-weight="800" font-family="sans-serif">WALLET: ${num(wallet)} CHIPS</text>
+      <text x="162" y="144" fill="${muted}" font-size="13" font-weight="700" font-family="sans-serif">PAGE ${page} / ${maxP}  |  TAP BUY #1-#4 BELOW</text>
+      <rect x="${clamp(scanX, 24, 430)}" y="170" width="84" height="5" rx="2.5" fill="${accent}" opacity="0.8"/>
+    `;
+    frames.push({
+      delay: 180,
+      svg: dark ? darkFrame(W, H, 'BURROW STORE', accent, body) : brightFrame(W, H, 'BURROW STORE', accent, body),
+    });
+  }
+  return { frames, W, H, repeat: 0 };
+}
+
+function buildDigFrames(sp) {
+  const W = 500, H = 250;
+  const opened = (sp.get('o') || '').split(',').filter(Boolean).map(Number);
+  const rocks = (sp.get('r') || '').split(',').filter(Boolean).map(Number);
+  const done = sp.get('done') === '1';
+  const hitRock = done && opened.some((i) => rocks.includes(i));
+  const pot = Number(sp.get('pot') || 0);
+  const accent = hitRock ? '#e11d48' : done ? '#15803d' : '#d97706';
+  const frames = [];
+
+  for (let f = 0; f < 5; f++) {
+    const lastIdx = opened.length ? opened[opened.length - 1] : -1;
+    const cells = [];
+    for (let i = 0; i < 9; i++) {
+      const col = i % 3, row = Math.floor(i / 3);
+      const x = 32 + col * 62, y = 52 + row * 58;
+      const isOpen = opened.includes(i), isRock = rocks.includes(i);
+      const pulse = i === lastIdx && f < 3 ? 2 : 0;
+      let fill = '#efe7d6', stroke = '#d6c8ad', inner = `<text x="${x + 26}" y="${y + 32}" text-anchor="middle" fill="#a8a29e" font-size="15" font-weight="800" font-family="sans-serif">${i + 1}</text>`;
+      if (isOpen && isRock) {
+        fill = '#fee2e2'; stroke = '#e11d48';
+        inner = `<polygon points="${x + 12},${y + 38} ${x + 26},${y + 12} ${x + 40},${y + 38}" fill="#57534e" stroke="#292524" stroke-width="2"/>`;
+      } else if (isOpen) {
+        fill = '#dcfce7'; stroke = '#16a34a';
+        inner = iconCheese(x + 26, y + 28, 0.56);
+      } else if (done && isRock) {
+        fill = '#f5f0e6'; stroke = '#e11d48';
+        inner = `<circle cx="${x + 26}" cy="${y + 26}" r="9" fill="#78716c"/>`;
+      }
+      cells.push(`<rect x="${x - pulse}" y="${y - pulse}" width="${52 + pulse * 2}" height="${48 + pulse * 2}" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="2"/>${inner}`);
+    }
+    const statusTxt = hitRock ? 'HIT A ROCK!' : done ? `CASHED +${num(pot)}` : `BASKET: ${num(pot)} CHIPS`;
+    frames.push({
+      delay: f === 4 ? 1500 : 120,
+      svg: brightFrame(W, H, 'GARDEN DIG  -  3X3', accent, `
+        ${cells.join('')}
+        <text x="236" y="92" fill="#78716c" font-size="12" font-weight="700" font-family="sans-serif">7 CHEESE  |  2 ROCKS</text>
+        <text x="236" y="132" fill="${accent}" font-size="25" font-weight="800" font-family="sans-serif">${esc(statusTxt)}</text>
+        <text x="236" y="166" fill="#57534e" font-size="13" font-family="sans-serif">${done ? 'round complete' : 'dig another plot or cash out'}</text>
+      `),
+    });
+  }
+  return { frames, W, H, repeat: -1 };
+}
+
+function buildHaggleFrames(sp) {
+  const W = 500, H = 220;
+  const offer = Number(sp.get('o') || 140), pat = clamp(Number(sp.get('p') ?? 3), 0, 3);
+  const rd = Number(sp.get('r') || 1), st = sp.get('st') || 'play';
+  const accent = st === 'win' ? '#15803d' : st === 'lose' ? '#e11d48' : '#d97706';
+  const frames = [];
+  for (let f = 0; f < 5; f++) {
+    const shownOffer = st === 'play' ? Math.round(offer * (0.85 + 0.15 * ((f + 1) / 5))) : offer;
+    const bars = [0, 1, 2].map((i) => {
+      const on = i < pat;
+      return `<rect x="${248 + i * 72}" y="138" width="62" height="14" rx="7" fill="${on ? '#16a34a' : '#e7decb'}"/>`;
+    }).join('');
+    frames.push({
+      delay: f === 4 ? 1500 : 110,
+      svg: brightFrame(W, H, `MARKET STALL  -  ROUND ${rd}/3`, accent, `
+        <rect x="34" y="62" width="184" height="118" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+        ${iconCheese(126, 122, 1.35)}
+        <text x="248" y="80" fill="#78716c" font-size="12" font-weight="700" font-family="sans-serif">${st === 'win' ? 'DEAL CLOSED' : st === 'lose' ? 'BUYER WALKED' : 'BUYER OFFER'}</text>
+        <text x="248" y="116" fill="${accent}" font-size="30" font-weight="800" font-family="sans-serif">${num(shownOffer)} CHIPS</text>
+        ${bars}
+        <text x="248" y="176" fill="#57534e" font-size="12" font-weight="700" font-family="sans-serif">PATIENCE: ${pat} / 3</text>
+      `),
+    });
+  }
+  return { frames, W, H, repeat: -1 };
+}
+
+function buildKitchenFrames(sp) {
+  const W = 500, H = 220;
+  const ord = (sp.get('ord') || 'Fresh,Toasted,Herbs').split(',');
+  const pk = (sp.get('pk') || '').split(',').filter(Boolean);
+  const pay = Number(sp.get('pay') || 0);
+  const done = pk.length >= 3;
+  const accent = done ? (pay >= 300 ? '#15803d' : pay >= 150 ? '#d97706' : '#e11d48') : '#d97706';
+  const frames = [];
+  for (let f = 0; f < 5; f++) {
+    const slots = [0, 1, 2].map((i) => {
+      const bx = 32 + i * 150;
+      const got = pk[i];
+      const match = got && got === ord[i];
+      const fill = !got ? '#f5f0e6' : match ? '#dcfce7' : '#fee2e2';
+      const stroke = !got ? '#d6c8ad' : match ? '#16a34a' : '#e11d48';
+      return `<rect x="${bx}" y="86" width="138" height="74" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="2"/>
+        <text x="${bx + 69}" y="110" text-anchor="middle" fill="#78716c" font-size="10" font-weight="700" font-family="sans-serif">WANT: ${esc(ord[i] || '')}</text>
+        <text x="${bx + 69}" y="142" text-anchor="middle" fill="#1c1917" font-size="18" font-weight="800" font-family="sans-serif">${esc(got || (i === pk.length && f % 2 === 0 ? '...' : '?'))}</text>`;
+    }).join('');
+    frames.push({
+      delay: f === 4 ? 1500 : 130,
+      svg: brightFrame(W, H, 'CHEESE KITCHEN', accent, `
+        <text x="32" y="66" fill="#1c1917" font-size="16" font-weight="800" font-family="sans-serif">ORDER: ${esc(ord.join(' + '))}</text>
+        ${slots}
+        <text x="32" y="192" fill="${accent}" font-size="16" font-weight="800" font-family="sans-serif">${done ? `SERVED  +${num(pay)} CHIPS` : `STEP ${pk.length + 1} OF 3`}</text>
+      `),
+    });
+  }
+  return { frames, W, H, repeat: -1 };
+}
+
+function buildSafeFrames(sp) {
+  const W = 500, H = 220;
+  const cur = (sp.get('cur') || '').split(',').filter(Boolean);
+  const left = Number(sp.get('left') ?? 4);
+  const ex = Number(sp.get('ex') || 0), nr = Number(sp.get('nr') || 0);
+  const st = sp.get('st') || 'play';
+  const accent = st === 'win' ? '#22c55e' : st === 'lose' ? '#e11d48' : '#a855f7';
+  const frames = [];
+  for (let f = 0; f < 5; f++) {
+    const boxes = [0, 1, 2].map((i) => {
+      const bx = 40 + i * 96;
+      const d = cur[i] || '_';
+      const active = i === cur.length && st === 'play' && f % 2 === 0;
+      return `<rect x="${bx}" y="68" width="80" height="84" rx="10" fill="#0d0d11" stroke="${active ? '#eab308' : accent}" stroke-width="${active ? 2.5 : 2}"/>
+        <text x="${bx + 40}" y="122" text-anchor="middle" fill="#f4f4f5" font-size="34" font-weight="800" font-family="sans-serif">${esc(d)}</text>`;
+    }).join('');
+    frames.push({
+      delay: f === 4 ? 1500 : 140,
+      svg: darkFrame(W, H, 'VAULT SAFECRACK', accent, `
+        ${boxes}
+        <text x="348" y="88" fill="#9ca3af" font-size="11" font-weight="700" font-family="sans-serif">TRIES LEFT: ${left}</text>
+        <circle cx="360" cy="116" r="7" fill="#22c55e"/><text x="376" y="121" fill="#e4e4e7" font-size="14" font-weight="700" font-family="sans-serif">${ex} EXACT</text>
+        <circle cx="360" cy="144" r="7" fill="#eab308"/><text x="376" y="149" fill="#e4e4e7" font-size="14" font-weight="700" font-family="sans-serif">${nr} NEAR</text>
+        <text x="40" y="186" fill="${accent}" font-size="14" font-weight="800" font-family="sans-serif">${st === 'lose' ? 'LOCKED OUT' : 'ENTER 3 UNIQUE DIGITS (1-4)'}</text>
+      `),
+    });
+  }
+  return { frames, W, H, repeat: -1 };
+}
+
+function buildDuelFrames(sp) {
+  const W = 500, H = 230;
+  const opened = (sp.get('o') || '').split(',').filter(Boolean).map(Number);
+  const trap = Number(sp.get('tr') ?? -1);
+  const pot = Number(sp.get('pot') || 200);
+  const turn = (sp.get('tn') || 'player').slice(0, 16);
+  const done = sp.get('done') === '1';
+  const accent = done ? '#22c55e' : '#f59e0b';
+  const frames = [];
+  for (let f = 0; f < 5; f++) {
+    const boxes = [0, 1, 2, 3, 4, 5].map((i) => {
+      const col = i % 3, row = Math.floor(i / 3);
+      const x = 36 + col * 146, y = 54 + row * 66;
+      const isOpen = opened.includes(i), isTrap = done && i === trap;
+      const fill = isTrap ? '#4c0519' : isOpen ? '#052e16' : '#1b1b24';
+      const stroke = isTrap ? '#e11d48' : isOpen ? '#22c55e' : '#353548';
+      const lbl = isTrap ? 'SNAP!' : isOpen ? 'CLEAR' : `BOX ${i + 1}`;
+      return `<rect x="${x}" y="${y}" width="132" height="54" rx="9" fill="${fill}" stroke="${stroke}" stroke-width="2"/>
+        <text x="${x + 66}" y="${y + 33}" text-anchor="middle" fill="${isTrap ? '#fda4af' : isOpen ? '#86efac' : '#f4f4f5'}" font-size="15" font-weight="800" font-family="sans-serif">${lbl}</text>`;
+    }).join('');
+    frames.push({
+      delay: f === 4 ? 1500 : 120,
+      svg: darkFrame(W, H, `MOUSETRAP DUEL  -  POT ${num(pot)} CHIPS`, accent, `
+        ${boxes}
+        <text x="${W / 2}" y="206" text-anchor="middle" fill="${accent}" font-size="15" font-weight="800" font-family="sans-serif">${done ? `WINNER: ${esc(turn.toUpperCase())}` : `TURN: ${esc(turn.toUpperCase())}`}</text>
+      `),
+    });
+  }
+  return { frames, W, H, repeat: -1 };
+}
+
+function buildSquadFrames(sp) {
+  const W = 500, H = 220;
+  const mode = sp.get('m') || 'exp';
+  const p1 = (sp.get('n1') || 'Squad').slice(0, 16), p2 = (sp.get('n2') || 'Rival').slice(0, 16);
+  const r1 = Number(sp.get('r1') || 100), r2 = Number(sp.get('r2') || 80);
+  const pay = Number(sp.get('pay') || 0);
+  const won = r1 >= r2;
+  const frames = [];
+
+  if (mode === 'battle') {
+    const maxR = Math.max(1, r1, r2);
+    for (let f = 0; f < 6; f++) {
+      const prog = (f + 1) / 6;
+      const w1 = Math.round(320 * (r1 / maxR) * prog), w2 = Math.round(320 * (r2 / maxR) * prog);
+      const accent = f === 5 ? (won ? '#22c55e' : '#e11d48') : '#f59e0b';
+      frames.push({
+        delay: f === 5 ? 1600 : 115,
+        svg: darkFrame(W, H, 'RODENT SQUAD CLASH', accent, `
+          <text x="34" y="76" fill="#f4f4f5" font-size="14" font-weight="800" font-family="sans-serif">${esc(p1)} (${r1})</text>
+          <rect x="34" y="84" width="320" height="16" rx="8" fill="#242430"/><rect x="34" y="84" width="${w1}" height="16" rx="8" fill="#22c55e"/>
+          <text x="34" y="132" fill="#f4f4f5" font-size="14" font-weight="800" font-family="sans-serif">${esc(p2)} (${r2})</text>
+          <rect x="34" y="140" width="320" height="16" rx="8" fill="#242430"/><rect x="34" y="140" width="${w2}" height="16" rx="8" fill="#e11d48"/>
+          <text x="34" y="192" fill="${accent}" font-size="18" font-weight="800" font-family="sans-serif">${f === 5 ? (won ? `${esc(p1.toUpperCase())} WINS +${num(pay)}` : `${esc(p2.toUpperCase())} WINS +${num(pay)}`) : 'CLASHING...'}</text>
+        `),
+      });
+    }
+    return { frames, W, H, repeat: -1 };
+  }
+
+  for (let f = 0; f < 6; f++) {
+    const xPos = 64 + f * 58;
+    const done = f === 5;
+    frames.push({
+      delay: done ? 1600 : 120,
+      svg: brightFrame(W, H, 'SQUAD EXPEDITION', '#15803d', `
+        <rect x="32" y="114" width="436" height="10" rx="5" fill="#e7decb"/>
+        <rect x="32" y="114" width="${Math.round(436 * ((f + 1) / 6))}" height="10" rx="5" fill="#16a34a"/>
+        ${iconRat(xPos, 96, 0.9)}
+        <text x="32" y="166" fill="#1c1917" font-size="22" font-weight="800" font-family="sans-serif">${done ? `RETURNED  +${num(pay)} CHIPS` : 'EXPLORING TUNNELS...'}</text>
+        <text x="32" y="190" fill="#57534e" font-size="13" font-family="sans-serif">SQUAD POWER: ${num(r1)}</text>
+      `),
+    });
+  }
+  return { frames, W, H, repeat: -1 };
+}
+
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const anim = (searchParams.get('anim') || '').toLowerCase();
@@ -849,6 +1195,14 @@ export async function GET(request) {
   if (anim === 'vault') { const g = buildVaultFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
   if (anim === 'bj') return renderPng(buildBlackjackSvg(searchParams));
   if (anim === 'rodent') return renderPng(buildRodentFallbackSvg(searchParams));
+  if (anim === 'inv') { const g = buildInvFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'shopview') { const g = buildShopViewFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'dig') { const g = buildDigFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'haggle') { const g = buildHaggleFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'kitchen') { const g = buildKitchenFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'safe') { const g = buildSafeFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'duel') { const g = buildDuelFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'squad') { const g = buildSquadFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
 
   const rawView = (searchParams.get('view') || 'wallet').toLowerCase();
   const view = ['wallet', 'board', 'shop', 'market'].includes(rawView) ? rawView : 'wallet';
