@@ -28,13 +28,6 @@ const STOCKS = [
   { id: 'gold', name: 'Sewer Gold', base: 750, vol: 0.18 },
 ];
 
-const SHOP_ROLE_DEFS = [
-  { id: 'role_tycoon', name: 'Cheese Tycoon', color: 0xffb703 },
-  { id: 'role_burrow_boss', name: 'Burrow Boss', color: 0x14b8a6 },
-  { id: 'role_kingpin', name: 'Alley Kingpin', color: 0xa855f7 },
-  { id: 'role_billionaire', name: 'Cheese Billionaire', color: 0xffe066 },
-];
-
 const MARKET_NEWS_UP = [
   'pantry door was left unlocked overnight',
   'whale bought the dip and kicked off a rush',
@@ -149,13 +142,13 @@ const KITCHEN_STEPS = [
 ];
 
 const DIG_REWARDS = [0, 70, 150, 240, 350, 480, 640, 850];
-const BAD_WIKI_RE = /dead|trap|snake|surgery|anatomy|feces|poop|sex|pinky|skull|skeleton|diagram|plague|fetus|nude|hairless|specimen|museum|drawing|cartoon|silhouette|crotte|constrict|map|range|distribution/i;
+const BAD_WIKI_RE = /dead|trap|snake|surgery|anatomy|feces|poop|sex|pinky|skull|skeleton|diagram|plague|fetus|nude|hairless|specimen|museum|drawing|cartoon|silhouette|crotte|constrict|map|range|distribution|person|woman|man|girl|boy|child|people|holding|hand|hands|selfie|owner|portrait|logo|icon|flag|coat_of_arms|stamp|coin/i;
 
 // ===== 17 SLASH COMMANDS =====
 const COMMANDS = [
   {
     name: 'chips',
-    description: 'open your cheese chips card, leaderboard (with member rank), shop, or live market',
+    description: 'open your cheese chips wallet card, leaderboard (with member rank), or live market',
     options: [
       {
         name: 'view',
@@ -165,7 +158,6 @@ const COMMANDS = [
         choices: [
           { name: 'wallet card', value: 'wallet' },
           { name: 'leaderboard', value: 'board' },
-          { name: 'shop overview', value: 'shop' },
           { name: 'live market graph', value: 'market' },
         ],
       },
@@ -240,7 +232,7 @@ const COMMANDS = [
   },
   {
     name: 'shop',
-    description: 'browse the cheese chip store (gear, bait, silly, black market, roles)',
+    description: 'browse the cheese chip store (gear, bait, silly, black market)',
     options: [{
       name: 'category',
       description: 'jump straight to a shelf',
@@ -251,7 +243,6 @@ const COMMANDS = [
         { name: 'bait, packs, and crates', value: 'rodent' },
         { name: 'silly and chaos', value: 'silly' },
         { name: 'black market', value: 'blackmarket' },
-        { name: 'premium roles', value: 'roles' },
       ],
     }],
   },
@@ -409,7 +400,7 @@ const COMMANDS = [
   },
   {
     name: 'admin',
-    description: 'admin tools (bypass cooldowns, auto-create shop roles, force spawn, cheese chips)',
+    description: 'admin tools (bypass cooldowns, force spawn, clear stuck spawn, wipe, cheese chips)',
     default_member_permissions: '8',
     options: [
       {
@@ -420,6 +411,7 @@ const COMMANDS = [
         choices: [
           { name: 'toggle cooldown bypass for member', value: 'bypass' },
           { name: 'force spawn rodent', value: 'forcespawn' },
+          { name: 'clear stuck waiting spawn', value: 'clearspawn' },
           { name: 'set rodent catch channel (current)', value: 'setcatch' },
           { name: 'give cheese chips', value: 'give' },
           { name: 'take cheese chips', value: 'take' },
@@ -532,7 +524,7 @@ const _cache = new Map();
 const cacheGet = (k) => { const h = _cache.get(k); return h && h.exp > Date.now() ? h.v : null; };
 const cacheSet = (k, v, ttlMs) => { _cache.set(k, { v, exp: Date.now() + ttlMs }); return v; };
 
-async function getAppEmojis() { return {}; }
+async function getAppEmojis() { return await getMeta('app_emojis', {}, 300000); }
 
 function emTxt(map, name, fallback = '') {
   const e = map && map[name];
@@ -611,7 +603,7 @@ function updateMsg(text, opts = {}) {
 }
 
 function buildCardMessage(origin, view, targetId, targetName, avatarHash) {
-  const safeView = ['wallet', 'board', 'shop', 'market'].includes(view) ? view : 'wallet';
+  const safeView = ['wallet', 'board', 'market'].includes(view) ? view : 'wallet';
   const params = new URLSearchParams({ view: safeView, uid: targetId, t: String(Date.now()) });
   if (targetName) params.set('name', targetName);
   if (avatarHash && avatarHash !== '0') {
@@ -620,8 +612,7 @@ function buildCardMessage(origin, view, targetId, targetName, avatarHash) {
   const avTag = avatarHash && avatarHash.length <= 40 ? avatarHash : '0';
   const tabs = [
     { id: 'wallet', label: 'Wallet' },
-    { id: 'board', label: 'Leaderboard' },
-    { id: 'shop', label: 'Shop' },
+    { id: 'board', label: 'Board' },
     { id: 'market', label: 'Market' },
   ];
   return buildV2Data({
@@ -659,18 +650,44 @@ async function sb(path, { method = 'GET', body, prefer } = {}) {
   return text ? JSON.parse(text) : null;
 }
 
-async function getUser(uid, uname) {
+function todayKey() {
+  // IST date (UTC+5:30)
+  const d = new Date(Date.now() + 5.5 * 3600e3);
+  return d.toISOString().slice(0, 10);
+}
+
+function addDailyEarnPatch(user, source, amount) {
+  const amt = Math.max(0, Math.round(Number(amount || 0)));
+  if (amt <= 0) return {};
+  const day = todayKey();
+  const log = user.daily_earn_log && typeof user.daily_earn_log === 'object' ? { ...user.daily_earn_log } : {};
+  const cur = log[day] && typeof log[day] === 'object' ? { ...log[day] } : {};
+  cur[source] = Number(cur[source] || 0) + amt;
+  log[day] = cur;
+  const keys = Object.keys(log).sort();
+  while (keys.length > 7) delete log[keys.shift()];
+  user.daily_earn_log = log;
+  return { daily_earn_log: log };
+}
+
+async function getUser(uid, uname, avHash = null) {
   const rows = await sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}&select=*`);
   if (rows && rows[0]) {
-    if (uname && rows[0].username !== uname) {
-      sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, { method: 'PATCH', body: { username: uname } }).catch(() => {});
+    const patch = {};
+    if (uname && rows[0].username !== uname) patch.username = uname;
+    if (avHash && avHash !== '0' && rows[0].avatar_hash !== avHash) patch.avatar_hash = avHash;
+    if (Object.keys(patch).length) {
+      sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, { method: 'PATCH', body: patch }).catch(() => {});
+      Object.assign(rows[0], patch);
     }
     return rows[0];
   }
+  const body = { user_id: uid, username: uname || 'member' };
+  if (avHash && avHash !== '0') body.avatar_hash = avHash;
   const created = await sb('economy_users', {
     method: 'POST',
     prefer: 'return=representation',
-    body: { user_id: uid, username: uname || 'member' },
+    body,
   });
   return created[0];
 }
@@ -724,40 +741,6 @@ async function getRolePerks(ix) {
     squadBonus: map.role_burrow_boss && roles.includes(map.role_burrow_boss) ? 1.15 : 1.0,
     shadyBonus: map.role_kingpin && roles.includes(map.role_kingpin) ? 1.15 : 1.0,
   };
-}
-
-async function autoCreateShopRoles(guildId) {
-  const [existingRolesRes, dbRoles] = await Promise.all([
-    fetch(`https://discord.com/api/v10/guilds/${guildId}/roles`, { headers: { Authorization: `Bot ${BOT_TOKEN}` } }),
-    sb('shop_items?category=eq.roles&select=id,role_id'),
-  ]);
-  if (!existingRolesRes.ok) throw new Error('could not read guild roles (check Manage Roles perm)');
-  const guildRoles = await existingRolesRes.json();
-  const dbMap = Object.fromEntries((dbRoles || []).map((r) => [r.id, r.role_id]));
-  const results = [];
-
-  for (const def of SHOP_ROLE_DEFS) {
-    let roleId = dbMap[def.id];
-    const stillExists = roleId && guildRoles.some((r) => r.id === roleId);
-    if (!stillExists) {
-      const byName = guildRoles.find((r) => r.name.toLowerCase() === def.name.toLowerCase());
-      if (byName) roleId = byName.id;
-      else {
-        const cr = await fetch(`https://discord.com/api/v10/guilds/${guildId}/roles`, {
-          method: 'POST',
-          headers: { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: def.name, color: def.color, hoist: false, mentionable: false }),
-        });
-        const created = await cr.json();
-        if (!cr.ok) throw new Error(`failed to create ${def.name}: ${created?.message || cr.status}`);
-        roleId = created.id;
-      }
-      await sb(`shop_items?id=eq.${encodeURIComponent(def.id)}`, { method: 'PATCH', body: { role_id: roleId } });
-    }
-    results.push(`${def.name} (<@&${roleId}>)`);
-  }
-  _cache.delete('shop_role_map');
-  return results;
 }
 
 // Award Achievements + Rat Pass XP cleanly in one DB write!
@@ -889,7 +872,7 @@ function makeBonusPuzzle(speciesId, speciesName, tier) {
 }
 
 // ===== 100% REAL RODENT PHOTO ENGINE (Wikimedia Commons, Zero AI!) =====
-async function fetchWikiPhoto(category) {
+async function fetchWikiPhoto(category, recentUrls = []) {
   try {
     const cat = category || 'Category:Pet_rats';
     const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=${encodeURIComponent(cat)}&gcmtype=file&gcmlimit=50&prop=imageinfo&iiprop=url&iiurlwidth=720&format=json`;
@@ -909,7 +892,10 @@ async function fetchWikiPhoto(category) {
         return Boolean(info && (info.thumburl || info.url));
       })
       .map((p) => p.imageinfo[0].thumburl || p.imageinfo[0].url);
-    return clean.length ? pick(clean) : null;
+    if (!clean.length) return null;
+    const recentSet = new Set(recentUrls || []);
+    const fresh = clean.filter((u) => !recentSet.has(u));
+    return pick(fresh.length ? fresh : clean);
   } catch {
     return null;
   }
@@ -928,16 +914,20 @@ function rollTier(minTier = null) {
   return allowed[0];
 }
 
-async function resolveRodentImage(origin, species) {
+async function resolveRodentImage(origin, species, recentUrls = []) {
   if (species.image_url && /^https?:\/\//i.test(species.image_url)) return species.image_url;
-  const wiki = await fetchWikiPhoto(species.wiki_category || 'Category:Pet_rats');
+  const wiki = await fetchWikiPhoto(species.wiki_category || 'Category:Pet_rats', recentUrls);
   if (wiki) return wiki;
   return animUrl(origin, { anim: 'rodent', name: species.name, tier: species.tier, cap: species.caption || '' });
 }
 
 async function spawnWildRodent(origin, channelId, { forceTier = null, forceSpeciesId = null } = {}) {
-  const [speciesAll, emMap] = await Promise.all([getSpeciesAll(), getAppEmojis()]);
-  if (!speciesAll || !speciesAll.length) throw new Error('no rodent_species in db (run supabase_v4.sql + supabase_v6.sql)');
+  const [speciesAll, emMap, settings] = await Promise.all([
+    getSpeciesAll(),
+    getAppEmojis(),
+    getMeta('settings', { catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, recent_imgs: [] }),
+  ]);
+  if (!speciesAll || !speciesAll.length) throw new Error('no rodent_species in db');
 
   let chosen = forceSpeciesId ? speciesAll.find((s) => s.id === forceSpeciesId) : null;
   if (!chosen) {
@@ -946,8 +936,9 @@ async function spawnWildRodent(origin, channelId, { forceTier = null, forceSpeci
     chosen = pool.length ? pick(pool) : pick(speciesAll);
   }
 
+  const recentImgs = Array.isArray(settings.recent_imgs) ? settings.recent_imgs : [];
   const tierMeta = TIER_WEIGHTS.find((t) => t.tier === chosen.tier) || TIER_WEIGHTS[0];
-  const imgUrl = await resolveRodentImage(origin, chosen);
+  const imgUrl = await resolveRodentImage(origin, chosen, recentImgs);
   const spawnId = shortId();
   const realIdx = rand(0, 2);
   const decoys = ['Shoo', 'Poke', 'Ignore', 'Sneeze'].sort(() => Math.random() - 0.5).slice(0, 2);
@@ -977,21 +968,65 @@ async function spawnWildRodent(origin, channelId, { forceTier = null, forceSpeci
   const msg = await res.json();
   if (!res.ok) throw new Error(`discord ${res.status}: ${msg?.message || 'failed to post spawn'}`);
 
-  await sb('rodent_spawns', {
-    method: 'POST',
-    body: {
-      id: spawnId,
-      channel_id: channelId,
-      message_id: msg.id,
-      species_id: chosen.id,
-      species_name: chosen.name,
-      tier: chosen.tier,
-      image_url: imgUrl,
-      real_btn: realIdx,
-    },
-  });
+  const nextRecent = [imgUrl, ...recentImgs.filter((u) => u !== imgUrl)].slice(0, 12);
+  const minM = Math.max(5, Number(settings.spawn_min_mins || 12));
+  const maxM = Math.max(minM, Number(settings.spawn_max_mins || 15));
+  settings.recent_imgs = nextRecent;
+  settings.next_spawn_at = new Date(Date.now() + rand(minM, maxM) * 60000).toISOString();
+
+  await Promise.all([
+    sb('rodent_spawns', {
+      method: 'POST',
+      body: {
+        id: spawnId,
+        channel_id: channelId,
+        message_id: msg.id,
+        species_id: chosen.id,
+        species_name: chosen.name,
+        tier: chosen.tier,
+        image_url: imgUrl,
+        real_btn: realIdx,
+      },
+    }),
+    setMeta('settings', settings).catch(() => {}),
+  ]);
 
   return { spawnId, species: chosen, messageId: msg.id, imageUrl: imgUrl };
+}
+
+let _lastPassiveCheck = 0;
+async function maybePassiveSpawn(origin) {
+  if (Date.now() - _lastPassiveCheck < 60_000) return;
+  _lastPassiveCheck = Date.now();
+  try {
+    const settings = await getMeta('settings', { catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null }, 15000);
+    const chId = settings.catch_channel_id || ENV_CATCH_CHANNEL;
+    if (!chId) return;
+    if (settings.next_spawn_at && Date.now() < new Date(settings.next_spawn_at).getTime()) return;
+    const open = await sb(`rodent_spawns?channel_id=eq.${encodeURIComponent(chId)}&caught_by=is.null&select=id&limit=1`);
+    if (open && open.length > 0) return;
+    await spawnWildRodent(origin, chId);
+  } catch {}
+}
+
+async function stripBonusButton(channelId, messageId) {
+  if (!channelId || !messageId) return;
+  try {
+    const r = await fetch(`https://discord.com/api/v10/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}`, {
+      headers: { Authorization: `Bot ${BOT_TOKEN}` },
+    });
+    if (!r.ok) return;
+    const msg = await r.json();
+    const comps = Array.isArray(msg.components) ? msg.components.filter((c) => {
+      if (c.type !== 1) return true;
+      return !(c.components || []).some((b) => String(b.custom_id || '').startsWith('bc:'));
+    }) : [];
+    await fetch(`https://discord.com/api/v10/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ flags: V2_FLAG, components: comps }),
+    });
+  } catch {}
 }
 
 async function grantRodentToUser(uid, uname, species, { catchMs = null, imageUrl = null, qty = 1 } = {}) {
@@ -1026,6 +1061,7 @@ async function grantRodentToUser(uid, uname, species, { catchMs = null, imageUrl
     total_catches: totalCatches,
     fastest_catch_ms: fastest,
     slowest_catch_ms: slowest,
+    ...addDailyEarnPatch(user, 'catch', bonus),
   });
 
   const achIds = ['first_catch'];
@@ -1058,6 +1094,8 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
   const bag = user.items && typeof user.items === 'object' ? user.items : {};
   const haveAch = new Set(Array.isArray(user.achievements) ? user.achievements : []);
   const stats = user.stats && typeof user.stats === 'object' ? user.stats : {};
+  const darkFlag = Number(user.karma || 0) <= -5 ? '1' : '0';
+  const avTag = user.avatar_hash && user.avatar_hash.length <= 40 ? user.avatar_hash : '0';
 
   let profileVal = 0, dupeCount = 0, dupeVal = 0, totalRodents = 0;
   for (const s of (allSpecies || [])) {
@@ -1086,18 +1124,19 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
     return b;
   };
 
-  // Top Tab Bar (unique :tab suffix so it never collides with Refresh or pagination!)
+  // Compact 1-row mobile buttons (never wrap or truncate!)
   const topRow = {
     type: 1,
     components: [
       mkBtn('Zoo', `iv:${viewerId}:${targetId}:zoo:0:tab`, safeTab === 'zoo', 'mf_common'),
-      mkBtn('Rat Pass', `iv:${viewerId}:${targetId}:pass:0:tab`, safeTab === 'pass', 'mf_pass'),
-      mkBtn('Achievements', `iv:${viewerId}:${targetId}:ach:0:tab`, safeTab === 'ach', 'mf_trophy'),
+      mkBtn('Pass', `iv:${viewerId}:${targetId}:pass:0:tab`, safeTab === 'pass', 'mf_pass'),
+      mkBtn('Badges', `iv:${viewerId}:${targetId}:ach:0:tab`, safeTab === 'ach', 'mf_trophy'),
       mkBtn('Items', `iv:${viewerId}:${targetId}:items:0:tab`, safeTab === 'items', 'mf_crate'),
       mkBtn('Stats', `iv:${viewerId}:${targetId}:stats:0:tab`, safeTab === 'stats', 'mf_stats'),
     ],
   };
 
+  let bannerUrl = '';
   const containerKids = [];
   if (notice) containerKids.push({ type: 10, content: `> ${notice}` });
 
@@ -1106,39 +1145,28 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
   ];
 
   if (safeTab === 'zoo') {
-    const tTimer = emTxt(emMap, 'mf_timer', '⏱️');
-    const tPass = emTxt(emMap, 'mf_pass', '⬆️');
-    const tCheese = emTxt(emMap, 'mf_cheese', '🧀');
-    const tTrophy = emTxt(emMap, 'mf_trophy', '🏆');
-    const tCrate = emTxt(emMap, 'mf_crate', '📦');
-    const tRain = emTxt(emMap, 'mf_rain', '☔');
-    const tRat = emTxt(emMap, 'mf_common', '🐭');
-
-    const header = [
-      `## ${user.username || 'member'}`,
-      `${tTimer} Fastest: **${fmtMs(user.fastest_catch_ms)}**, Slowest: **${fmtMs(user.slowest_catch_ms)}**`,
-      `${tPass} Rat Pass Level **${passLvl}** (${passXp % PASS_XP_PER_LVL}/${PASS_XP_PER_LVL} XP)${unclaimed > 0 ? ` | **${unclaimed} unclaimed!**` : ''}`,
-      `${tCheese} Zoo Value: **${chips(profileVal)}** | Wallet: **${chips(user.wallet)}**`,
-      `${tTrophy} Achievements: **${haveAch.size}/${ACHIEVEMENTS.length}**`,
-      `${tRat} **${totalRodents}**, ${tCrate} **${crateCount}**, ${tRain} **${rainCount}**`,
-    ].join('\n');
-
     const ownedSpecies = [...(allSpecies || [])]
       .filter((s) => ownedMap[s.id])
       .sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier) || b.power - a.power);
+
+    bannerUrl = animUrl(origin, {
+      anim: 'inv', tab: 'zoo', n: user.username || 'member', dark: darkFlag,
+      disc: String(ownedSpecies.length), tot: String((allSpecies || []).length),
+      cat: String(user.total_catches || 0), val: String(profileVal), fast: fmtMs(user.fastest_catch_ms),
+    });
 
     const perPage = 10;
     const maxPage = Math.max(0, Math.ceil(ownedSpecies.length / perPage) - 1);
     const p = Math.max(0, Math.min(maxPage, Number(page || 0)));
     const slice = ownedSpecies.slice(p * perPage, p * perPage + perPage);
 
-    let gridText = 'no rodents caught yet. catch wild spawns or open crates from `/shop`!';
+    let gridText = 'no rodents caught yet. grab wild spawns in the catch channel or open crates from `/shop`!';
     if (slice.length) {
       const pairs = [];
       for (let i = 0; i < slice.length; i += 2) {
         const fmtOne = (s) => {
           const tm = TIER_WEIGHTS.find((t) => t.tier === s.tier) || TIER_WEIGHTS[0];
-          return `${emTxt(emMap, tm.emojiKey, tm.fb)} **${s.name}** ${ownedMap[s.id].count}`;
+          return `${emTxt(emMap, tm.emojiKey, tm.fb)} **${s.name}** x${ownedMap[s.id].count}`;
         };
         const left = fmtOne(slice[i]);
         const right = slice[i + 1] ? `   |   ${fmtOne(slice[i + 1])}` : '';
@@ -1147,10 +1175,14 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
       gridText = pairs.join('\n');
     }
 
-    containerKids.push({ type: 10, content: `${header}\n\n${gridText}` });
+    containerKids.push({
+      type: 10,
+      content: `Slowest catch: **${fmtMs(user.slowest_catch_ms)}** | Wallet: **${chips(user.wallet)}** | Packs: **${crateCount}** | Lures: **${rainCount}**\n\n${gridText}`,
+    });
+
     const innerBtns = [
-      { type: 2, style: 2, label: 'Stats', custom_id: `iv:${viewerId}:${targetId}:stats:0:in` },
-      { type: 2, style: 2, label: 'Leaderboard', custom_id: `cv:board:${targetId}:0` },
+      { type: 2, style: 2, label: 'Wallet', custom_id: `cv:wallet:${targetId}:${avTag}` },
+      { type: 2, style: 2, label: 'Board', custom_id: `cv:board:${targetId}:${avTag}` },
     ];
     if (isOwner && dupeCount > 0) {
       innerBtns.push({ type: 2, style: 4, label: `Sell ${dupeCount} dupes (+${num(dupeVal)})`, custom_id: `zsell:${targetId}` });
@@ -1168,22 +1200,26 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
     const inLvl = passXp % PASS_XP_PER_LVL;
     const nextLvl = passClaimed + 1;
     const rewardDesc = (lvl) => {
-      if (lvl % 5 === 0) return '1 Golden Hamster Crate + 600 cheese chips';
-      if (lvl % 3 === 0) return '1 Lucky Scratch Pack + 400 cheese chips';
-      if (lvl % 2 === 0) return '1 Burrow Crate + 300 cheese chips';
-      return '1 Cheese Lure + 350 cheese chips';
+      if (lvl % 5 === 0) return '1 Golden Hamster Crate + 600 CC';
+      if (lvl % 3 === 0) return '1 Lucky Scratch Pack + 400 CC';
+      if (lvl % 2 === 0) return '1 Burrow Crate + 300 CC';
+      return '1 Cheese Lure + 350 CC';
     };
+    bannerUrl = animUrl(origin, {
+      anim: 'inv', tab: 'pass', n: user.username || 'member',
+      lvl: String(passLvl), xp: String(inLvl), max: String(PASS_XP_PER_LVL),
+      uncl: String(unclaimed), nxt: rewardDesc(nextLvl),
+    });
     const passText = [
-      `## ${emTxt(emMap, 'mf_pass', '⬆️')} Rat Pass | Level ${passLvl}`,
-      `${progressBar(inLvl, PASS_XP_PER_LVL, 10)} **${inLvl}/${PASS_XP_PER_LVL} XP**`,
-      `Next level reward (Lvl ${nextLvl}): **${rewardDesc(nextLvl)}**`,
-      unclaimed > 0 ? `You have **${unclaimed} unclaimed level reward${unclaimed > 1 ? 's' : ''}** waiting!` : 'Catch wild rodents, solve bonus puzzles, unlock achievements, and play games to earn Rat Pass XP.',
+      unclaimed > 0
+        ? `You have **${unclaimed} unclaimed Rat Pass reward${unclaimed > 1 ? 's' : ''}** ready to grab!`
+        : 'Catch wild rodents, solve bonus puzzles, unlock badges, and play games to level up.',
       '',
       '**How to earn XP:**',
       '• Catch a wild rodent: **+75 to +240 XP**',
       '• Solve a Catch Bonus Puzzle: **+180 XP**',
-      '• Unlock any achievement: **+260 XP**',
-      '• Win a `/shady` or `/earn` game: **+40 to +90 XP**',
+      '• Unlock any badge: **+260 XP**',
+      '• Win `/earn` or `/shady` games: **+40 to +90 XP**',
       '• Open a crate or scratch pack: **+90 XP**',
     ].join('\n');
     containerKids.push({ type: 10, content: passText });
@@ -1195,20 +1231,21 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
     }
   } else if (safeTab === 'ach') {
     const hiddenFound = ACHIEVEMENTS.filter((a) => a.hidden && haveAch.has(a.id)).length;
+    bannerUrl = animUrl(origin, {
+      anim: 'inv', tab: 'ach', n: user.username || 'member', dark: darkFlag,
+      u: String(haveAch.size), t2: String(ACHIEVEMENTS.length), h: String(hiddenFound),
+    });
     const perPage = 10;
     const maxPage = Math.max(0, Math.ceil(ACHIEVEMENTS.length / perPage) - 1);
     const p = Math.max(0, Math.min(maxPage, Number(page || 0)));
     const slice = ACHIEVEMENTS.slice(p * perPage, p * perPage + perPage);
     const lines = slice.map((a) => {
       const got = haveAch.has(a.id);
-      if (a.hidden && !got) return '`[SECRET]` **???** | *hidden achievement*';
+      if (a.hidden && !got) return '`[SECRET]` **???** | *hidden badge*';
       return `${got ? '✅' : '⬜'} **${a.name}**${a.hidden ? ' *(secret)*' : ''} | ${a.desc}`;
     }).join('\n');
 
-    containerKids.push({
-      type: 10,
-      content: `## ${emTxt(emMap, 'mf_trophy', '🏆')} ${user.username || 'member'}'s Achievements (${haveAch.size}/${ACHIEVEMENTS.length})\nSecret found: **${hiddenFound}/6**\n\n${lines}`,
-    });
+    containerKids.push({ type: 10, content: lines });
     bottomBtns.push(
       { type: 2, style: 2, label: '◀ Prev', custom_id: `iv:${viewerId}:${targetId}:ach:${Math.max(0, p - 1)}:prev`, disabled: p <= 0 },
       { type: 2, style: 2, label: `${p + 1}/${maxPage + 1}`, custom_id: `iv:${viewerId}:${targetId}:ach:${p}:noop`, disabled: true },
@@ -1216,21 +1253,37 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
     );
   } else if (safeTab === 'stats') {
     const discovered = (allSpecies || []).filter((s) => ownedMap[s.id]).length;
+    const dayLog = (user.daily_earn_log && user.daily_earn_log[todayKey()]) || {};
+    const earnT = Number(dayLog.earn || 0);
+    const shadyT = Number(dayLog.shady || 0);
+    const catchT = Number(dayLog.catch || 0);
+    const otherT = Number(dayLog.crates || 0) + Number(dayLog.market || 0);
+    const todayTotal = earnT + shadyT + catchT + otherT;
+
+    bannerUrl = animUrl(origin, {
+      anim: 'inv', tab: 'stats', n: user.username || 'member', dark: darkFlag,
+      td: String(todayTotal), et: String(earnT), st: String(shadyT), ct: String(catchT), ot: String(otherT),
+    });
+
     const stLines = [
-      `## ${emTxt(emMap, 'mf_stats', '📊')} ${user.username || 'member'}'s Stats`,
-      `• Total rodents caught: **${num(user.total_catches || 0)}** (${discovered}/${(allSpecies || []).length} species)`,
-      `• Fastest catch: **${fmtMs(user.fastest_catch_ms)}** | Slowest catch: **${fmtMs(user.slowest_catch_ms)}**`,
-      `• Bonus puzzles solved: **${num(stats.bonus_wins || 0)}**`,
-      `• Crates and scratch packs opened: **${num(stats.packs_opened || 0)}**`,
-      `• Roulette wins: **${num(stats.roulette_wins || 0)}** | Total casino spins: **${num(stats.casino_plays || 0)}**`,
-      `• 1v1 Mousetrap duels won: **${num(stats.duel_wins || 0)}**`,
-      `• Shop items bought: **${num(stats.buys || 0)}**`,
-      `• Karma: **${user.karma || 0}** | Daily streak: **${user.daily_streak || 0}/7**`,
+      `**Career Stats**`,
+      `• Rodents caught: **${num(user.total_catches || 0)}** (${discovered}/${(allSpecies || []).length} species)`,
+      `• Fastest catch: **${fmtMs(user.fastest_catch_ms)}** | Slowest: **${fmtMs(user.slowest_catch_ms)}**`,
+      `• Bonus puzzles solved: **${num(stats.bonus_wins || 0)}** | Packs opened: **${num(stats.packs_opened || 0)}**`,
+      `• Roulette wins: **${num(stats.roulette_wins || 0)}** | Casino spins: **${num(stats.casino_plays || 0)}** | Duels won: **${num(stats.duel_wins || 0)}**`,
+      `• Shop buys: **${num(stats.buys || 0)}** | Karma: **${user.karma || 0}** | Daily streak: **${user.daily_streak || 0}/7**`,
       `• Word streak: **${user.word_clean_streak || 0}/10** | Count streak: **${user.count_clean_streak || 0}/15**`,
     ].join('\n');
     containerKids.push({ type: 10, content: stLines });
   } else {
     // ITEMS TAB
+    const gearTotal = Number(user.padlocks || 0) + Number(user.lucky_crumbs || 0) + Number(user.fake_alibis || 0) + Number(user.bolt_cutters || 0) + Number(user.loaded_dice || 0) + Number(user.tax_dodges || 0);
+    bannerUrl = animUrl(origin, {
+      anim: 'inv', tab: 'items', n: user.username || 'member', dark: darkFlag,
+      w: String(user.wallet || 0), v: String(user.vault || 0),
+      gr: String(gearTotal), cr: String(crateCount), lu: String(rainCount),
+    });
+
     const usableList = Object.entries(USABLE_ITEMS)
       .filter(([k]) => Number(bag[k] || 0) > 0)
       .map(([k, meta]) => ({ key: k, count: Number(bag[k]), ...meta }));
@@ -1249,7 +1302,7 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
       : 'no crates, packs, or silly items yet. grab some in `/shop`.';
     containerKids.push({
       type: 10,
-      content: `## ${emTxt(emMap, 'mf_crate', '📦')} ${user.username || 'member'}'s Items\n**Passive Gear**\n${gearLines.join('\n')}\n\n**Usable Packs and Items**\n${usableTxt}`,
+      content: `**Passive Gear**\n${gearLines.join('\n')}\n\n**Usable Packs and Items**\n${usableTxt}`,
     });
     if (isOwner && usableList.length) {
       containerKids.push({
@@ -1264,13 +1317,14 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
     }
   }
 
+  const outComps = [topRow];
+  if (bannerUrl) outComps.push({ type: 12, items: [{ media: { url: bannerUrl } }] });
+  outComps.push({ type: 17, components: containerKids });
+  outComps.push({ type: 1, components: bottomBtns });
+
   return {
     flags: V2_FLAG,
-    components: sanitizeV2Components([
-      topRow,
-      { type: 17, components: containerKids },
-      { type: 1, components: bottomBtns },
-    ]),
+    components: sanitizeV2Components(outComps),
   };
 }
 
@@ -1282,7 +1336,7 @@ function buildHelpPayload(viewerId, tab = 'start') {
       '## Welcome to Eutychus Jr.',
       'Your currency here is **cheese chips**. Earn them from bright-side jobs, wild rodent catches, stocks, or shady street games.',
       '',
-      '• `/chips` opens your animated cheese chips card, leaderboard (pick a member to find their exact rank), shop preview, or live stock chart',
+      '• `/chips` opens your animated wallet card, leaderboard (pick a member to find their exact rank), or live stock chart',
       '• `/inventory` opens your all-in-one hub for Zoo, Rat Pass, Achievements, Items, and Stats',
       '• `/vault` keeps your cheese chips safe from robbers',
       '• `/pay` sends cheese chips to another member (5% tax)',
@@ -1314,7 +1368,7 @@ function buildHelpPayload(viewerId, tab = 'start') {
     ].join('\n'),
     shop: [
       '## Shop, Packs, and Cheese Stocks',
-      '• `/shop` has 5 shelves: **Gear**, **Bait and Packs**, **Silly**, **Black Market**, and **Premium Roles**',
+      '• `/shop` has 4 shelves: **Gear**, **Bait and Packs**, **Silly**, and **Black Market** (prices scale up +15% on repeat buys)',
       '• **Burrow Crates** can upgrade tier-by-tier when you open them in `/inventory`',
       '• **Lucky Scratch Packs** give you a 6-tile scratch card for rodents and cheese chips',
       '• **Premium Roles** give permanent bonuses (+10% `/earn`, +15% squad expeditions, +15% `/shady`)',
@@ -1380,17 +1434,18 @@ async function renderShopPayload(origin, uid, cat = 'gear', page = 0, notice = '
         const stockStr = Number(it.stock) < 0 ? '' : Number(it.stock) === 0 ? ' [SOLD OUT]' : ` [${it.stock} left]`;
         const priceStr = it.effect_key === 'burrow_upgrade' && pr === 0 ? 'MAXED' : chips(pr);
         const extra = it.effect_key === 'crown' && crown.holder_name ? ` (held by ${crown.holder_name})` : '';
-        const roleNote = it.effect_key === 'role' && !it.role_id ? ' *(ask admin to run Auto-Create Shop Roles)*' : '';
+        const roleNote = it.effect_key === 'role' && !it.role_id ? ' *(role ID not set yet)*' : '';
         return `**${i + 1}. ${it.name}** | **${priceStr}**${stockStr}\n${it.description}${extra}${roleNote}`;
       }).join('\n\n')
     : 'nothing on this shelf yet. admins can add items from the staff page.';
 
+  const roleRows = await sb('shop_items?enabled=eq.true&category=eq.roles&select=id&limit=1');
   const catTabs = [
     { id: 'gear', label: 'Gear' },
     { id: 'rodent', label: 'Bait' },
     { id: 'silly', label: 'Silly' },
     { id: 'blackmarket', label: 'Black Mkt' },
-    { id: 'roles', label: 'Roles' },
+    ...(roleRows && roleRows.length ? [{ id: 'roles', label: 'Roles' }] : []),
   ];
 
   const components = [{
@@ -1530,6 +1585,7 @@ async function playRouletteSpin(origin, uid, uname, user, bet, rawPick, emMap, i
     karma: karma - 1,
     cd_casino: new Date().toISOString(),
     ...(hasLoaded ? { loaded_dice: Number(user.loaded_dice) - 1 } : {}),
+    ...(diff > 0 ? addDailyEarnPatch(user, 'shady', diff) : {}),
   });
 
   const achIds = ['gambler'];
@@ -1714,21 +1770,36 @@ async function handleInteraction(ix, origin) {
         const res = await grantRodentToUser(uid, uname, species, { catchMs: elapsedMs, imageUrl: sp.image_url });
         const tierMeta = TIER_WEIGHTS.find((t) => t.tier === species.tier) || TIER_WEIGHTS[0];
 
-        // Roll Bonus Challenge puzzle (Cat Bot style!)
+        // Schedule next 12-15m spawn window starting right from this catch!
+        const spawnCfg = await getMeta('settings', { spawn_min_mins: 12, spawn_max_mins: 15 });
+        const minM = Math.max(5, Number(spawnCfg.spawn_min_mins || 12));
+        const maxM = Math.max(minM, Number(spawnCfg.spawn_max_mins || 15));
+        spawnCfg.next_spawn_at = new Date(Date.now() + rand(minM, maxM) * 60000).toISOString();
+        setMeta('settings', spawnCfg).catch(() => {});
+
+        // Roll Bonus Challenge puzzle with 90-second timer!
         const bonusChance = ['mythic', 'legendary', 'secret'].includes(species.tier) ? 0.85 : ['rare', 'epic'].includes(species.tier) ? 0.65 : 0.45;
         const comps = [];
+        let bonusNote = '';
         if (Math.random() < bonusChance) {
           const bId = shortId();
-          const puzzle = makeBonusPuzzle(species.id, species.name, species.tier);
+          const expMs = Date.now() + 90_000;
+          const puzzle = {
+            ...makeBonusPuzzle(species.id, species.name, species.tier),
+            expires_at: expMs,
+            channel_id: ix.channel_id || sp.channel_id,
+            message_id: ix.message?.id || sp.message_id,
+          };
           await sb('economy_games', { method: 'POST', body: { id: bId, user_id: uid, kind: 'bonus', state: puzzle, status: 'active' } });
           comps.push({
             type: 1,
-            components: [{ type: 2, style: 3, label: 'Bonus Puzzle! (Win extra rodents + crate)', custom_id: `bc:${bId}` }],
+            components: [{ type: 2, style: 3, label: 'Bonus Puzzle! (90s)', custom_id: `bc:${bId}` }],
           });
+          bonusNote = `\nBonus puzzle disappears <t:${Math.floor(expMs / 1000)}:R>`;
         }
 
         return updateMsg(
-          `<@${uid}> caught **${species.name}** (${tierMeta.tag}) in **${fmtMs(elapsedMs)}**${res.isNew ? ' | **NEW SPECIES!**' : ''}\n+**${chips(res.bonus)}** catch bonus | total caught: **${res.totalCatches}**`,
+          `<@${uid}> caught **${species.name}** (${tierMeta.tag}) in **${fmtMs(elapsedMs)}**${res.isNew ? ' | **NEW SPECIES!**' : ''}\n+**${chips(res.bonus)}** catch bonus | total caught: **${res.totalCatches}**${bonusNote}`,
           {
             title: `${emTxt(emMap, tierMeta.emojiKey, tierMeta.fb)} Caught: ${species.name}`,
             image: sp.image_url,
@@ -1738,17 +1809,25 @@ async function handleInteraction(ix, origin) {
         );
       }
 
-      // 3. BONUS CATCH PUZZLE OPEN & ANSWER
+      // 3. BONUS CATCH PUZZLE OPEN & ANSWER (90s expiry, strips button once expired or answered!)
       if (action === 'bc' || action === 'bca') {
         const gameId = parts[1];
         const rows = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&select=*`);
         const g = rows && rows[0];
-        if (!g || g.status !== 'active') return reply('bonus puzzle already finished.', { ephemeral: true });
+        if (!g || g.status !== 'active') {
+          if (g?.state?.channel_id && g?.state?.message_id) waitUntil(stripBonusButton(g.state.channel_id, g.state.message_id));
+          return reply('that bonus puzzle already ended.', { ephemeral: true });
+        }
+        const st = g.state || {};
+        if (st.expires_at && Date.now() > Number(st.expires_at)) {
+          await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { status: 'done' } });
+          if (st.channel_id && st.message_id) waitUntil(stripBonusButton(st.channel_id, st.message_id));
+          return reply('too slow, that bonus puzzle expired!', { ephemeral: true });
+        }
         if (g.user_id !== uid) return reply('only the catcher can solve this bonus puzzle.', { ephemeral: true });
-        const st = g.state;
 
         if (action === 'bc') {
-          return reply(st.q, {
+          return reply(`${st.q}\n\nExpires <t:${Math.floor(Number(st.expires_at || (Date.now() + 60000)) / 1000)}:R>`, {
             title: `Bonus Challenge for ${st.speciesName}`,
             ephemeral: true,
             components: [{
@@ -1761,12 +1840,13 @@ async function handleInteraction(ix, origin) {
         const pickIdx = Number(parts[2]);
         const chosen = st.choices[pickIdx];
         await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { status: 'done' } });
+        if (st.channel_id && st.message_id) waitUntil(stripBonusButton(st.channel_id, st.message_id));
 
         if (chosen !== st.answer) {
           return updateMsg(`wrong answer! it was **${st.answer}**. better luck next catch.`, { components: [], ephemeral: true });
         }
 
-        const [allSp, user, emMap] = await Promise.all([getSpeciesAll(), getUser(uid, uname), getAppEmojis()]);
+        const [allSp, user] = await Promise.all([getSpeciesAll(), getUser(uid, uname, dUser.avatar)]);
         const species = allSp.find((s) => s.id === st.speciesId) || { id: st.speciesId, name: st.speciesName, tier: st.tier, sell_value: 50, power: 15 };
         const extraQty = Math.random() < 0.35 ? 2 : 1;
         await grantRodentToUser(uid, uname, species, { qty: extraQty });
@@ -1775,11 +1855,11 @@ async function handleInteraction(ix, origin) {
         const bag = user.items && typeof user.items === 'object' ? { ...user.items } : {};
         if (gotCrate) bag.mystery_crate = Number(bag.mystery_crate || 0) + 1;
         const bonusChips = 150;
-        await saveUser(uid, { wallet: Number(user.wallet) + bonusChips, items: bag });
+        await saveUser(uid, { wallet: Number(user.wallet) + bonusChips, items: bag, ...addDailyEarnPatch(user, 'catch', bonusChips) });
         const prog = await grantProgress(uid, user, { achIds: ['bonus_brain'], passXp: 180, passReason: 'Solved a Catch Bonus Puzzle', statBump: { bonus_wins: 1 } });
 
         return updateMsg(
-          `nail'd it! **+${extraQty}x ${species.name}** + **+${chips(bonusChips)}**${gotCrate ? ' + **1 Burrow Crate** (open in `/inventory`)!' : '!'}`,
+          `nailed it! **+${extraQty}x ${species.name}** + **+${chips(bonusChips)}**${gotCrate ? ' + **1 Burrow Crate** (open in `/inventory`)!' : '!'}`,
           { components: [], extras: makeAchPopupContainers(origin, uid, uname, prog.unlocked, prog.passInfo), ephemeral: true }
         );
       }
@@ -1844,7 +1924,7 @@ async function handleInteraction(ix, origin) {
         }
         const bag = user.items && typeof user.items === 'object' ? { ...user.items } : {};
         if (addCrates > 0) bag.mystery_crate = Number(bag.mystery_crate || 0) + addCrates;
-        await saveUser(uid, { wallet: Number(user.wallet) + addChips, items: bag });
+        await saveUser(uid, { wallet: Number(user.wallet) + addChips, items: bag, ...addDailyEarnPatch(user, 'crates', addChips) });
         const prog = await grantProgress(uid, user, { achIds: ['crate_opener'], passXp: 90, passReason: 'Scratched a Lucky Pack', statBump: { packs_opened: 1 } });
 
         const summary = [
@@ -1881,7 +1961,7 @@ async function handleInteraction(ix, origin) {
 
         const [itemRows, user, crown] = await Promise.all([
           sb(`shop_items?id=eq.${encodeURIComponent(itemId)}&enabled=eq.true&select=*`),
-          getUser(uid, uname),
+          getUser(uid, uname, dUser.avatar),
           getMeta('crown', { holder_id: null, holder_name: null, price: 2000, steals: 0 }),
         ]);
         const item = itemRows && itemRows[0];
@@ -2007,7 +2087,7 @@ async function handleInteraction(ix, origin) {
 
           if (stage <= 1 && Math.random() < 0.25) {
             const jackpot = rand(700, 1300);
-            await saveUser(uid, { wallet: Number(user.wallet) + jackpot });
+            await saveUser(uid, { wallet: Number(user.wallet) + jackpot, ...addDailyEarnPatch(user, 'crates', jackpot) });
             await grantProgress(uid, user, { achIds: ['crate_opener'], passXp: 90, passReason: 'Opened a Crate', statBump: { packs_opened: 1 } });
             return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, `Crate chain (${hops.join(' -> ')}) -> jackpot +${chips(jackpot)}!`) };
           }
@@ -2541,24 +2621,32 @@ async function handleInteraction(ix, origin) {
       }
 
       if (cmd === 'last') {
-        const [settings, recent, emMap] = await Promise.all([
-          getMeta('settings', { catch_channel_id: '' }, 15000),
+        const [settings, recent] = await Promise.all([
+          getMeta('settings', { catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null }, 15000),
           sb('rodent_spawns?select=*&order=spawned_at.desc&limit=5'),
-          getAppEmojis(),
         ]);
         const chId = settings.catch_channel_id || ENV_CATCH_CHANNEL;
         const waiting = (recent || []).find((r) => !r.caught_by);
         const lastCaught = (recent || []).find((r) => r.caught_by && r.caught_by !== 'expired');
-        const lines = [];
+        const winStr = `${settings.spawn_min_mins || 12}-${settings.spawn_max_mins || 15}M`;
+
         if (waiting) {
-          lines.push(`${emTxt(emMap, 'mf_timer', '⏱️')} **A wild ${waiting.species_name} is waiting right now in <#${waiting.channel_id}>!** (spawned ${timeAgo(waiting.spawned_at)})`);
-        } else {
-          lines.push(`No wild rodent waiting right now${chId ? ` in <#${chId}>` : ''}. Next spawn drops every 12-15m!`);
+          const img = animUrl(origin, { anim: 'lastcard', w: '1', n: waiting.species_name, ago: timeAgo(waiting.spawned_at), win: winStr });
+          return reply(`Waiting in <#${waiting.channel_id}> (spawned ${timeAgo(waiting.spawned_at)}).`, { image: img });
         }
+
+        const nextNote = settings.next_spawn_at && Date.now() < new Date(settings.next_spawn_at).getTime()
+          ? `Next check <t:${Math.floor(new Date(settings.next_spawn_at).getTime() / 1000)}:R>`
+          : `Due any minute now${chId ? ` in <#${chId}>` : ''}!`;
         if (lastCaught) {
-          lines.push(`\nLast catch: **${lastCaught.species_name}** (${lastCaught.tier.toUpperCase()}) caught by **${lastCaught.caught_by_name || lastCaught.caught_by}** in **${fmtMs(lastCaught.catch_ms)}** (${timeAgo(lastCaught.caught_at)})`);
+          const img = animUrl(origin, {
+            anim: 'lastcard', w: '0', n: lastCaught.species_name, t: lastCaught.tier,
+            by: lastCaught.caught_by_name || lastCaught.caught_by, ms: fmtMs(lastCaught.catch_ms),
+            ago: timeAgo(lastCaught.caught_at), win: winStr,
+          });
+          return reply(nextNote, { image: img });
         }
-        return { type: 4, data: { flags: V2_FLAG, components: [{ type: 17, components: [{ type: 10, content: `### Last Rodent Check\n${lines.join('\n')}` }] }] } };
+        return reply(`No rodents spawned yet${chId ? ` in <#${chId}>` : ''}. ${nextNote}`, { title: 'Last Rodent Check' });
       }
 
       // ===== ADMIN =====
@@ -2575,11 +2663,6 @@ async function handleInteraction(ix, origin) {
           const next = !tu.bypass_cooldowns;
           await saveUser(targetId, { bypass_cooldowns: next });
           return reply(`cooldown bypass for <@${targetId}> -> **${next ? 'ON (no cooldowns)' : 'OFF (normal)'}**.`, { ephemeral: true });
-        }
-        if (act === 'setuproles') {
-          if (!ix.guild_id) return reply('run this inside your server.', { ephemeral: true });
-          const made = await autoCreateShopRoles(ix.guild_id);
-          return reply(`shop roles ready and linked:\n${made.map((r) => `• ${r}`).join('\n')}\n*(drag Eutychus Jr. bot role above these in Server Settings -> Roles)*`, { ephemeral: true });
         }
         if (act === 'setcatch') {
           const settings = await getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} });
@@ -2607,10 +2690,33 @@ async function handleInteraction(ix, origin) {
           await saveUser(targetId, { cd_daily: null, cd_burrow: null, cd_work: null, cd_forage: null, cd_skill: null, cd_fun: null, cd_expedition: null, cd_crime: null, cd_rob: null, cd_heist: null, cd_casino: null, cd_dark: null });
           return reply(`reset cooldowns for <@${targetId}>.`, { ephemeral: true });
         }
+        if (act === 'clearspawn') {
+          const settings = await getMeta('settings', { catch_channel_id: '' });
+          const chId = settings.catch_channel_id || ENV_CATCH_CHANNEL || ix.channel_id;
+          await sb(`rodent_spawns?channel_id=eq.${encodeURIComponent(chId)}&caught_by=is.null`, {
+            method: 'PATCH',
+            body: { caught_by: 'cleared', caught_by_name: 'admin cleared', caught_at: new Date().toISOString() },
+          });
+          settings.next_spawn_at = null;
+          await setMeta('settings', settings);
+          return reply(`cleared any stuck uncaught spawn in <#${chId}>. next tick will drop a fresh rodent.`, { ephemeral: true });
+        }
         if (act === 'wipe') {
           if (!targetId) return reply('pick a member.', { ephemeral: true });
-          await saveUser(targetId, { wallet: 100, vault: 0, vault_cap: 2500, karma: 0, bounty: 0, burrow_level: 0, padlocks: 0, lucky_crumbs: 0, fake_alibis: 0, bolt_cutters: 0, loaded_dice: 0, tax_dodges: 0, portfolio: {}, items: {}, squad: [] });
-          return reply(`wiped <@${targetId}>.`, { ephemeral: true });
+          await Promise.all([
+            saveUser(targetId, {
+              wallet: 100, vault: 0, vault_cap: 2500, karma: 0, bounty: 0, burrow_level: 0,
+              daily_streak: 0, padlocks: 0, lucky_crumbs: 0, fake_alibis: 0,
+              bolt_cutters: 0, loaded_dice: 0, tax_dodges: 0, top_hat: false,
+              stinky_until: null, magnet_until: null, ghost_cloak_until: null,
+              portfolio: {}, items: {}, squad: [], achievements: [],
+              pass_xp: 0, pass_level: 0, pass_claimed: 0,
+              total_catches: 0, fastest_catch_ms: null, slowest_catch_ms: null,
+              purchase_counts: {}, daily_earn_log: {}, stats: {},
+            }),
+            sb(`user_rodents?user_id=eq.${encodeURIComponent(targetId)}`, { method: 'DELETE' }),
+          ]);
+          return reply(`fully wiped <@${targetId}> (wallet, zoo, pass, badges, stats).`, { ephemeral: true });
         }
         if (act === 'maintenance') {
           const settings = await getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} });
@@ -2655,12 +2761,12 @@ async function handleInteraction(ix, origin) {
         const targetId = opts.member || uid;
         const resolved = opts.member ? ix.data.resolved?.users?.[targetId] : dUser;
         const targetName = resolved?.global_name || resolved?.username || uname;
-        if (targetId !== uid) await getUser(targetId, targetName).catch(() => {});
+        if (targetId !== uid) await getUser(targetId, targetName, resolved?.avatar).catch(() => {});
         return { type: 4, data: buildCardMessage(origin, view, targetId, targetName, resolved?.avatar || '0') };
       }
 
       if (cmd === 'inventory') {
-        return { type: 4, data: await renderHubPayload(origin, uid, uid, opts.tab || 'zoo', 0, '', user) };
+        return { type: 4, data: await renderHubPayload(origin, uid, uid, opts.tab || 'items', 0, '', user) };
       }
       if (cmd === 'pass') {
         return { type: 4, data: await renderHubPayload(origin, uid, uid, 'pass', 0, '', user) };
@@ -2721,7 +2827,14 @@ async function handleInteraction(ix, origin) {
           : 'empty. catch rodents first, then run `/squad auto`.';
 
         if (act === 'view' || act === 'auto' || act === 'equip') {
-          return reply(`${squadLines}\n\ntotal squad power: **${totalPwr}**`, { title: `${uname}'s Squad` });
+          const sqParams = { anim: 'squadview', n: uname, pwr: String(totalPwr) };
+          squad.forEach((id, i) => {
+            const sp = spMap[id];
+            if (sp) sqParams[`s${i}`] = `${sp.name}|${sp.tier}|${sp.power}`;
+          });
+          return reply(squad.length ? 'Use `/squad expedition` (4h) or `/squad battle member:@user`!' : 'Empty squad. Catch rodents first, then run `/squad auto`.', {
+            image: animUrl(origin, sqParams),
+          });
         }
         if (!squad.length) return reply('equip a squad first with `/squad auto`.', { ephemeral: true });
 
@@ -2813,7 +2926,7 @@ async function handleInteraction(ix, origin) {
           if (owned < qty) return reply(`only hold **${owned} ${stock.name}**.`, { ephemeral: true });
           const gain = stock.price * qty, nextPort = { ...portfolio, [stockId]: owned - qty };
           if (nextPort[stockId] <= 0) delete nextPort[stockId];
-          await saveUser(uid, { wallet: wallet + gain, portfolio: nextPort });
+          await saveUser(uid, { wallet: wallet + gain, portfolio: nextPort, ...addDailyEarnPatch(user, 'market', gain) });
           return reply(`sold **${qty} ${stock.name}** @ ${stock.price} (**+${chips(gain)}**). wallet: **${chips(wallet + gain)}**.`, { components: stashBtn(uid) });
         }
       }
@@ -2855,7 +2968,7 @@ async function handleInteraction(ix, origin) {
           const wait = cdLeft(user, 'cd_burrow');
           if (wait > 0) return reply(`refills in **${fmtWait(wait)}**.`, { ephemeral: true });
           const pay = Math.round(burrow.daily * mult);
-          await saveUser(uid, { wallet: wallet + pay, cd_burrow: new Date().toISOString() });
+          await saveUser(uid, { wallet: wallet + pay, cd_burrow: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
           return reply(`wallet: **${chips(wallet + pay)}**`, { image: animUrl(origin, { anim: 'work', p: String(pay), sub: `${burrow.name} stash` }), components: stashBtn(uid) });
         }
         if (game === 'daily') {
@@ -2864,7 +2977,7 @@ async function handleInteraction(ix, origin) {
           const last = user.cd_daily ? new Date(user.cd_daily).getTime() : 0;
           const streak = (last > 0 && Date.now() - last < 48 * 3600e3) ? Math.min(7, Number(user.daily_streak) + 1) : 1;
           const pay = Math.round((150 + (streak - 1) * 50) * mult);
-          await saveUser(uid, { wallet: wallet + pay, daily_streak: streak, karma: karma + 2, cd_daily: new Date().toISOString() });
+          await saveUser(uid, { wallet: wallet + pay, daily_streak: streak, karma: karma + 2, cd_daily: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
           const prog = await grantProgress(uid, user, { passXp: 80, passReason: `Claimed Daily Streak (${streak}/7)` });
           return reply(`wallet: **${chips(wallet + pay)}**`, { image: animUrl(origin, { anim: 'daily', s: String(streak), p: String(pay) }), components: stashBtn(uid), extras: makeAchPopupContainers(origin, uid, uname, prog.unlocked, prog.passInfo) });
         }
@@ -2872,7 +2985,7 @@ async function handleInteraction(ix, origin) {
           const wait = cdLeft(user, 'cd_work');
           if (wait > 0) return reply(`next shift in **${fmtWait(wait)}**.`, { ephemeral: true });
           const pay = Math.round(rand(120, 220) * mult);
-          await saveUser(uid, { wallet: wallet + pay, karma: karma + 1, cd_work: new Date().toISOString() });
+          await saveUser(uid, { wallet: wallet + pay, karma: karma + 1, cd_work: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
           const prog = await grantProgress(uid, user, { passXp: 40, passReason: 'Finished a Burrow Shift' });
           return reply(`wallet: **${chips(wallet + pay)}**`, { image: animUrl(origin, { anim: 'work', p: String(pay), sub: pick(WORK_LINES) }), components: stashBtn(uid), extras: makeAchPopupContainers(origin, uid, uname, prog.unlocked, prog.passInfo) });
         }
@@ -2884,7 +2997,7 @@ async function handleInteraction(ix, origin) {
           if (roll < 0.06) { tier = 'legend'; base = rand(420, 560); }
           else if (roll < 0.28) { tier = 'rare'; base = rand(210, 320); }
           const pay = Math.round(base * mult);
-          await saveUser(uid, { wallet: wallet + pay, karma: karma + 1, cd_forage: new Date().toISOString() });
+          await saveUser(uid, { wallet: wallet + pay, karma: karma + 1, cd_forage: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
           return reply(`wallet: **${chips(wallet + pay)}**`, { image: animUrl(origin, { anim: 'forage', t: tier, p: String(pay) }), components: stashBtn(uid) });
         }
         if (['dig', 'haggle', 'kitchen'].includes(game)) {
@@ -2953,7 +3066,7 @@ async function handleInteraction(ix, origin) {
           if (wait > 0) return reply(`wait **${fmtWait(wait)}**.`, { ephemeral: true });
           if (Math.random() < 0.5) {
             const win = Math.round(rand(220, 380) * outlawMult);
-            await saveUser(uid, { wallet: wallet + win, karma: karma - 2, cd_crime: new Date().toISOString() });
+            await saveUser(uid, { wallet: wallet + win, karma: karma - 2, cd_crime: new Date().toISOString(), ...addDailyEarnPatch(user, 'shady', win) });
             return reply(`wallet: **${chips(wallet + win)}**`, { image: animUrl(origin, { anim: 'heist', k: 'ALLEY CRIME', w: '1', d: String(win), sub: 'clean getaway' }), components: stashBtn(uid) });
           } else {
             const alibi = Number(user.fake_alibis) > 0, fine = Math.min(wallet, alibi ? Math.floor(rand(120, 220) / 2) : rand(120, 220));
@@ -3085,7 +3198,7 @@ async function handleInteraction(ix, origin) {
         }
 
         const newWallet = wallet - bet + payout;
-        await saveUser(uid, { wallet: newWallet, karma: karma - 1, cd_casino: new Date().toISOString(), ...(hasLoaded ? { loaded_dice: Number(user.loaded_dice) - 1 } : {}) });
+        await saveUser(uid, { wallet: newWallet, karma: karma - 1, cd_casino: new Date().toISOString(), ...(hasLoaded ? { loaded_dice: Number(user.loaded_dice) - 1 } : {}), ...(payout > bet ? addDailyEarnPatch(user, 'shady', payout - bet) : {}) });
         const prog = await grantProgress(uid, user, { achIds: newWallet === 0 ? ['gambler', 'zero_crumbs'] : ['gambler'], passXp: won ? 55 : 15, passReason: `Played ${game}`, statBump: { casino_plays: 1 } });
         return reply(`${hasLoaded ? '(loaded dice) ' : ''}wallet: **${chips(newWallet)}**`, {
           image: imgUrl,
@@ -3154,6 +3267,7 @@ export async function POST(request) {
   if (ix.type === 1) return Response.json({ type: 1 });
 
   const origin = new URL(request.url).origin;
+  if (ix.type === 2) waitUntil(maybePassiveSpawn(origin));
   const work = handleInteraction(ix, origin).catch((err) =>
     reply(`error: \`${String(err?.message || err).slice(0, 140)}\``, { ephemeral: true })
   );
