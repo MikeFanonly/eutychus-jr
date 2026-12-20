@@ -1,4 +1,4 @@
-// Staff Control Panel API for Eutychus Jr. v10
+// Staff Control Panel API for Eutychus Jr. v11
 // Discord OAuth2 + live role verification, CORS for mikes-fanclub GitHub Pages, and emoji sync.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -297,7 +297,7 @@ export async function GET(request) {
   if (!auth) return jsonRes(request, { ok: false, error: 'not signed in or staff role removed' }, 401);
 
   try {
-    const [users, cases, settings, crown, shopItems, species, spawns] = await Promise.all([
+    const [users, cases, settings, crown, shopItems, species, spawns, submissions] = await Promise.all([
       sb('economy_users?select=user_id,username,wallet,vault,vault_cap,karma,bounty,burrow_level,total_catches,fastest_catch_ms,frozen,frozen_reason,bypass_cooldowns,pass_level,daily_earn_log,updated_at&order=wallet.desc&limit=100'),
       sb('mod_cases?select=*&order=created_at.desc&limit=40'),
       getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {}, catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null }),
@@ -305,6 +305,7 @@ export async function GET(request) {
       sb('shop_items?select=*&order=category.asc,sort_order.asc,price.asc'),
       sb('rodent_species?select=*&order=power.desc'),
       sb('rodent_spawns?select=*&order=spawned_at.desc&limit=20'),
+      sb('rodent_submissions?select=id,user_id,username,species_id,species_name,note,status,reward_chips,reviewed_by,created_at,reviewed_at&order=created_at.desc&limit=50').catch(() => []),
     ]);
 
     const totalChips = (users || []).reduce((s, u) => s + Number(u.wallet || 0) + Number(u.vault || 0), 0);
@@ -340,6 +341,13 @@ export async function GET(request) {
       shopItems: auth.role === 'admin' ? (shopItems || []) : [],
       species: auth.role === 'admin' ? (species || []) : [],
       spawns: auth.role === 'admin' ? (spawns || []) : [],
+      submissions: submissions || [],
+      photoSources: {
+        vision: Boolean((process.env.GEMINI_API_KEY || '').trim()),
+        visionModel: (process.env.GEMINI_VISION_MODEL || 'gemini-3.5-flash-lite').trim(),
+        reddit: Boolean((process.env.REDDIT_CLIENT_ID || '').trim() && (process.env.REDDIT_CLIENT_SECRET || '').trim()),
+        stock: Boolean((process.env.PEXELS_API_KEY || '').trim() || (process.env.PIXABAY_API_KEY || '').trim()),
+      },
     });
   } catch (err) {
     return jsonRes(request, { ok: false, error: err.message }, 500);
@@ -408,6 +416,58 @@ export async function POST(request) {
       if (!r.ok) return jsonRes(request, { ok: false, error: `Discord ${r.status} (check bot role position and Kick Members perm)` }, 400);
       await logMod({ guild_id: guildId, target_id: uid, target_name: body.targetName || uid, actor_id: actorId, actor_name: actorName, actor_role: role, action: 'kick', reason });
       return jsonRes(request, { ok: true, msg: `Kicked ${uid}` });
+    }
+
+    if (action === 'review_submission') {
+      const subId = (body.id || '').trim();
+      const decision = body.decision === 'approve' ? 'approved' : 'rejected';
+      const reward = Math.max(0, Math.min(5000, Number(body.reward ?? 500)));
+      if (!subId) return jsonRes(request, { ok: false, error: 'missing submission id' }, 400);
+
+      const subRows = await sb(`rodent_submissions?id=eq.${encodeURIComponent(subId)}&select=id,user_id,username,species_id,species_name,status`);
+      const sub = subRows && subRows[0];
+      if (!sub) return jsonRes(request, { ok: false, error: 'submission not found' }, 404);
+      if (sub.status !== 'pending') return jsonRes(request, { ok: false, error: `already ${sub.status}` }, 400);
+
+      if (decision === 'rejected') {
+        await sb(`rodent_submissions?id=eq.${encodeURIComponent(subId)}`, {
+          method: 'PATCH',
+          body: { status: 'rejected', image_b64: null, reviewed_by: actorName, reviewed_at: new Date().toISOString() },
+        });
+        return jsonRes(request, { ok: true, msg: `Rejected submission for ${sub.species_name}` });
+      }
+
+      // Approved! Add permanent /api/chips?sub=<id> URL to that species' image_url pool + pay submitter + 120 Rat Pass XP!
+      const permUrl = `${origin}/api/chips?sub=${encodeURIComponent(subId)}`;
+      const spRows = await sb(`rodent_species?id=eq.${encodeURIComponent(sub.species_id)}&select=id,image_url`);
+      const sp = spRows && spRows[0];
+      if (sp) {
+        const existing = String(sp.image_url || '').split(/\r?\n/).map((s) => s.trim()).filter((s) => /^https?:\/\//i.test(s));
+        if (!existing.includes(permUrl)) existing.push(permUrl);
+        await sb(`rodent_species?id=eq.${encodeURIComponent(sub.species_id)}`, {
+          method: 'PATCH',
+          body: { image_url: existing.join('\n') },
+        });
+      }
+
+      // Pay submitter cheese chips + Rat Pass XP
+      const uRows = await sb(`economy_users?user_id=eq.${encodeURIComponent(sub.user_id)}&select=wallet,pass_xp`);
+      if (uRows && uRows[0]) {
+        const newWallet = Number(uRows[0].wallet || 0) + reward;
+        const newXp = Number(uRows[0].pass_xp || 0) + 120;
+        let rem = newXp, lvl = 0;
+        while (rem >= 250 + lvl * 100 && lvl < 100) { rem -= 250 + lvl * 100; lvl++; }
+        await sb(`economy_users?user_id=eq.${encodeURIComponent(sub.user_id)}`, {
+          method: 'PATCH',
+          body: { wallet: newWallet, pass_xp: newXp, pass_level: lvl, updated_at: new Date().toISOString() },
+        });
+      }
+
+      await sb(`rodent_submissions?id=eq.${encodeURIComponent(subId)}`, {
+        method: 'PATCH',
+        body: { status: 'approved', reward_chips: reward, reviewed_by: actorName, reviewed_at: new Date().toISOString() },
+      });
+      return jsonRes(request, { ok: true, msg: `Approved for ${sub.species_name}! Paid ${sub.username} +${reward} CC + 120 XP.` });
     }
 
     // ADMIN ONLY
