@@ -4,7 +4,7 @@ import { waitUntil } from '@vercel/functions';
 const APP_ID = process.env.JR_APP_ID;
 const PUBLIC_KEY = process.env.JR_PUBLIC_KEY;
 const BOT_TOKEN = process.env.JR_BOT_TOKEN;
-const SETUP_SECRET = process.env.JR_SETUP_SECRET;
+const SETUP_SECRET = (process.env.JR_SETUP_SECRET || '').trim();
 const CROWN_ROLE_ID = process.env.CROWN_ROLE_ID || '';
 const ADMIN_ROLE_IDS = (process.env.ADMIN_ROLE_IDS || process.env.ADMIN_ROLE_ID || '').split(',').map((s) => s.trim()).filter(Boolean);
 const ENV_CATCH_CHANNEL = process.env.CATCH_CHANNEL_ID || '';
@@ -1195,6 +1195,54 @@ async function spawnWildRodent(origin, channelId, { forceTier = null, forceSpeci
   return { spawnId, species: chosen, messageId: msg.id, imageUrl: imgUrl };
 }
 
+// Checks for a real, live uncaught spawn in channelId.
+// Auto-cleans ghost rows whose Discord message was deleted (404) or left behind before a newer catch!
+async function findLiveWaitingSpawn(channelId) {
+  const [openRows, latestCaughtRows] = await Promise.all([
+    sb(`rodent_spawns?channel_id=eq.${encodeURIComponent(channelId)}&caught_by=is.null&select=id,message_id,species_name,tier,spawned_at,channel_id&order=spawned_at.desc&limit=5`),
+    sb(`rodent_spawns?channel_id=eq.${encodeURIComponent(channelId)}&caught_by=not.is.null&select=caught_at&order=caught_at.desc&limit=1`),
+  ]);
+  if (!openRows || !openRows.length) return null;
+
+  const lastCatchTs = latestCaughtRows && latestCaughtRows[0]?.caught_at
+    ? new Date(latestCaughtRows[0].caught_at).getTime()
+    : 0;
+
+  let liveRow = null;
+  for (const row of openRows) {
+    const spTs = row.spawned_at ? new Date(row.spawned_at).getTime() : 0;
+    // If someone already caught a newer rodent after this row, or it has no message_id, clear it
+    if (!row.message_id || (lastCatchTs > 0 && spTs < lastCatchTs)) {
+      sb(`rodent_spawns?id=eq.${encodeURIComponent(row.id)}`, {
+        method: 'PATCH',
+        body: { caught_by: 'expired', caught_by_name: 'auto-cleared old spawn', caught_at: new Date().toISOString() },
+      }).catch(() => {});
+      continue;
+    }
+
+    // Verify the Discord message still exists (auto-clear if deleted!)
+    let exists = true;
+    try {
+      const r = await fetch(`https://discord.com/api/v10/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(row.message_id)}`, {
+        headers: { Authorization: `Bot ${BOT_TOKEN}` },
+        signal: AbortSignal.timeout(2500),
+      });
+      if (r.status === 404) exists = false;
+    } catch {}
+
+    if (!exists) {
+      sb(`rodent_spawns?id=eq.${encodeURIComponent(row.id)}`, {
+        method: 'PATCH',
+        body: { caught_by: 'deleted', caught_by_name: 'message deleted', caught_at: new Date().toISOString() },
+      }).catch(() => {});
+      continue;
+    }
+
+    if (!liveRow) liveRow = row;
+  }
+  return liveRow;
+}
+
 let _lastPassiveCheck = 0;
 async function maybePassiveSpawn(origin) {
   if (Date.now() - _lastPassiveCheck < 60_000) return;
@@ -1204,8 +1252,8 @@ async function maybePassiveSpawn(origin) {
     const chId = settings.catch_channel_id || ENV_CATCH_CHANNEL;
     if (!chId) return;
     if (settings.next_spawn_at && Date.now() < new Date(settings.next_spawn_at).getTime()) return;
-    const open = await sb(`rodent_spawns?channel_id=eq.${encodeURIComponent(chId)}&caught_by=is.null&select=id&limit=1`);
-    if (open && open.length > 0) return;
+    const live = await findLiveWaitingSpawn(chId);
+    if (live) return;
     await spawnWildRodent(origin, chId);
   } catch {}
 }
@@ -1903,26 +1951,48 @@ async function resolveHeistSplit(origin, heist, emMap) {
 }
 
 // ===== GET HANDLER: Register Commands & Auto-Spawn Cron (NEVER EXPIRES WAITING SPAWN!) =====
+const NO_CACHE = { 'Cache-Control': 'no-store, no-cache, must-revalidate' };
+
 export async function GET(request) {
   const { searchParams, origin } = new URL(request.url);
 
-  if (SETUP_SECRET && searchParams.get('spawn') === SETUP_SECRET) {
+  if (searchParams.has('spawn')) {
+    const provided = (searchParams.get('spawn') || '').trim();
+    if (!SETUP_SECRET) {
+      return Response.json({ ok: false, error: 'JR_SETUP_SECRET is not set in Vercel env vars' }, { status: 500, headers: NO_CACHE });
+    }
+    if (provided !== SETUP_SECRET) {
+      return Response.json({ ok: false, error: 'wrong spawn secret in URL (must match JR_SETUP_SECRET in Vercel)' }, { status: 401, headers: NO_CACHE });
+    }
     try {
       const settings = await getMeta('settings', { catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null });
-      const channelId = searchParams.get('channel') || settings.catch_channel_id || ENV_CATCH_CHANNEL;
-      if (!channelId) return Response.json({ ok: false, error: 'no catch_channel_id configured (run /admin setcatch or set on website)' }, { status: 400 });
+      const channelId = (searchParams.get('channel') || settings.catch_channel_id || ENV_CATCH_CHANNEL || '').trim();
+      if (!channelId) {
+        return Response.json({ ok: false, error: 'no catch_channel_id configured (run /admin setcatch or set on staff page)' }, { status: 400, headers: NO_CACHE });
+      }
 
       const force = searchParams.get('force') === '1';
       if (!force) {
-        // Cat Bot rule: never spawn if one is already waiting uncaught
-        const open = await sb(`rodent_spawns?channel_id=eq.${encodeURIComponent(channelId)}&caught_by=is.null&select=id&limit=1`);
-        if (open && open.length > 0) {
-          return Response.json({ ok: true, skipped: 'waiting rodent is still uncaught in channel' });
+        const live = await findLiveWaitingSpawn(channelId);
+        if (live) {
+          return Response.json({
+            ok: true,
+            skipped: 'waiting rodent is still uncaught in channel',
+            channel_id: channelId,
+            waiting_species: live.species_name,
+            waiting_message_id: live.message_id,
+            spawned_at: live.spawned_at,
+          }, { headers: NO_CACHE });
         }
-        // Check website-configured 12-15 min interval window
         if (settings.next_spawn_at && Date.now() < new Date(settings.next_spawn_at).getTime()) {
           const minsLeft = Math.ceil((new Date(settings.next_spawn_at).getTime() - Date.now()) / 60000);
-          return Response.json({ ok: true, skipped: `next spawn in ${minsLeft}m` });
+          return Response.json({
+            ok: true,
+            skipped: `next spawn in ${minsLeft}m`,
+            channel_id: channelId,
+            mins_left: minsLeft,
+            next_spawn_at: settings.next_spawn_at,
+          }, { headers: NO_CACHE });
         }
       }
 
@@ -1930,20 +2000,27 @@ export async function GET(request) {
         forceTier: searchParams.get('tier') || null,
         forceSpeciesId: searchParams.get('species') || null,
       });
-      const minM = Math.max(5, Number(settings.spawn_min_mins || 12));
-      const maxM = Math.max(minM, Number(settings.spawn_max_mins || 15));
-      const delayMins = rand(minM, maxM);
-      settings.next_spawn_at = new Date(Date.now() + delayMins * 60000).toISOString();
-      await setMeta('settings', settings);
-
-      return Response.json({ ok: true, spawned: spawned.species.name, tier: spawned.species.tier, id: spawned.spawnId, next_in_mins: delayMins });
+      const updatedSettings = await getMeta('settings', { spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null });
+      return Response.json({
+        ok: true,
+        spawned: spawned.species.name,
+        tier: spawned.species.tier,
+        id: spawned.spawnId,
+        channel_id: channelId,
+        message_id: spawned.messageId,
+        next_spawn_at: updatedSettings.next_spawn_at,
+      }, { headers: NO_CACHE });
     } catch (err) {
-      return Response.json({ ok: false, error: err.message }, { status: 500 });
+      return Response.json({ ok: false, error: err.message }, { status: 500, headers: NO_CACHE });
     }
   }
 
-  if (!SETUP_SECRET || searchParams.get('register') !== SETUP_SECRET) {
-    return new Response('ok', { status: 200 });
+  if (searchParams.has('register')) {
+    if (!SETUP_SECRET || (searchParams.get('register') || '').trim() !== SETUP_SECRET) {
+      return Response.json({ ok: false, error: 'wrong register secret' }, { status: 401, headers: NO_CACHE });
+    }
+  } else {
+    return new Response('ok', { status: 200, headers: NO_CACHE });
   }
   const guildId = searchParams.get('guild');
   const url = guildId
@@ -2888,7 +2965,7 @@ async function handleInteraction(ix, origin) {
           sb('rodent_spawns?select=*&order=spawned_at.desc&limit=5'),
         ]);
         const chId = settings.catch_channel_id || ENV_CATCH_CHANNEL;
-        const waiting = (recent || []).find((r) => !r.caught_by);
+        const waiting = chId ? await findLiveWaitingSpawn(chId) : (recent || []).find((r) => !r.caught_by);
         const lastCaught = (recent || []).find((r) => r.caught_by && r.caught_by !== 'expired');
         const winStr = `${settings.spawn_min_mins || 12}-${settings.spawn_max_mins || 15}M`;
 
@@ -2929,8 +3006,9 @@ async function handleInteraction(ix, origin) {
         if (act === 'setcatch') {
           const settings = await getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} });
           settings.catch_channel_id = ix.channel_id;
+          settings.next_spawn_at = null;
           await setMeta('settings', settings);
-          return reply(`wild rodents will now spawn in <#${ix.channel_id}>.`, { ephemeral: true });
+          return reply(`wild rodents will now spawn in <#${ix.channel_id}> (timer reset).`, { ephemeral: true });
         }
         if (act === 'forcespawn') {
           const settings = await getMeta('settings', { catch_channel_id: '' });
