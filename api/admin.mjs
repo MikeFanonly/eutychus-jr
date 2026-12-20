@@ -1,4 +1,4 @@
-// Staff Control Panel API for Eutychus Jr. v9
+// Staff Control Panel API for Eutychus Jr. v10
 // Discord OAuth2 + live role verification, CORS for mikes-fanclub GitHub Pages, and emoji sync.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -530,8 +530,8 @@ export async function POST(request) {
           tier: body.tier || 'common',
           power: Math.max(1, Number(body.power || 10)),
           sell_value: Math.max(10, Number(body.sell_value || 40)),
-          wiki_category: (body.wiki_category || 'Category:Pet_rats').trim(),
-          image_url: (body.image_url || '').trim() || null,
+          wiki_category: (body.wiki_category || '').trim() || 'Category:Pet_rats',
+          image_url: String(body.image_url || '').split(/\r?\n/).map((s) => s.trim()).filter((s) => /^https?:\/\//i.test(s)).join('\n') || null,
           ai_prompt: null,
           caption: (body.caption || '').trim(),
           action_script: (body.action_script || '').trim() || null,
