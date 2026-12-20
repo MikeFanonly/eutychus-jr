@@ -1,7 +1,10 @@
-// Visual Card & Animated GIF Engine for Eutychus Jr. v5 (Mike's Fanclub Edition)
-// Bright warm creamy-cheddar theme for /earn (positive side) & honest players;
-// Deep espresso + cheddar/neon theme for /shady (negative side) & outlaw players.
-// Zero left stripes, full-res wide canvases for Discord Components V2 Media Gallery, built-in vector font.
+// Visual Card & 3D-Shaded Animated GIF Engine for Eutychus Jr. v9 (Mike's Fanclub Edition)
+// Real filled Outfit Bold/Medium typography via opentype.js + @fontsource/outfit.
+// Inspired by the Ratbellion Foil rank card: dark obsidian + metallic gold foil + diagonal sheen
+// + twinkling 4-point sparkles + 3D-shaded Mike Mouse riding glowing XP bars toward 3D cheese!
+
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
 
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY;
@@ -21,11 +24,11 @@ const STOCKS = [
 ];
 
 const TIER_COLORS = {
-  common: '#78716c',
-  uncommon: '#16a34a',
-  rare: '#0284c7',
-  epic: '#9333ea',
-  mythic: '#e11d48',
+  common: '#9ca3af',
+  uncommon: '#22c55e',
+  rare: '#38bdf8',
+  epic: '#a855f7',
+  mythic: '#f43f5e',
   legendary: '#ffb703',
   secret: '#06b6d4',
 };
@@ -45,10 +48,8 @@ function hash32(str) {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x85ebca6b);
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35);
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
@@ -88,7 +89,7 @@ async function sb(path) {
 async function fetchAvatarDataUri(url) {
   if (!url || !/^https?:\/\//i.test(url)) return null;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(1800) });
     if (!res.ok) return null;
     const ctype = res.headers.get('content-type') || 'image/png';
     if (!ctype.startsWith('image/')) return null;
@@ -100,186 +101,49 @@ async function fetchAvatarDataUri(url) {
   }
 }
 
-// ===== VECTOR ICONS =====
-function iconCheese(cx, cy, s = 1, fill = '#ffb703', stroke = '#92400e') {
-  return `<g transform="translate(${cx},${cy}) scale(${s})">
-    <polygon points="-24,14 26,14 22,-14 -24,2" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/>
-    <polygon points="-24,2 22,-14 6,-22 -24,-6" fill="#ffe066" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/>
-    <circle cx="-8" cy="6" r="4" fill="${stroke}" opacity="0.45"/>
-    <circle cx="8" cy="4" r="5" fill="${stroke}" opacity="0.45"/>
-    <circle cx="15" cy="-5" r="2.6" fill="${stroke}" opacity="0.45"/>
-  </g>`;
+// ===== REAL FILLED GEOMETRIC TYPOGRAPHY ENGINE (opentype.js + @fontsource/outfit) =====
+let _fontsPromise = null;
+async function loadFonts() {
+  if (_fontsPromise) return _fontsPromise;
+  _fontsPromise = (async () => {
+    try {
+      const otMod = await import('opentype.js');
+      const opentype = otMod.default || otMod;
+      const req = createRequire(import.meta.url);
+
+      const loadOne = async (pkgRel, cdnUrl) => {
+        try {
+          const p = req.resolve(pkgRel);
+          const buf = fs.readFileSync(p);
+          return opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+        } catch {
+          try {
+            const r = await fetch(cdnUrl, { signal: AbortSignal.timeout(2500) });
+            if (r.ok) return opentype.parse(await r.arrayBuffer());
+          } catch {}
+          return null;
+        }
+      };
+
+      const [bold, regular] = await Promise.all([
+        loadOne('@fontsource/outfit/files/outfit-latin-800-normal.woff', 'https://cdn.jsdelivr.net/npm/@fontsource/outfit/files/outfit-latin-800-normal.woff'),
+        loadOne('@fontsource/outfit/files/outfit-latin-600-normal.woff', 'https://cdn.jsdelivr.net/npm/@fontsource/outfit/files/outfit-latin-600-normal.woff'),
+      ]);
+      return { bold: bold || regular, regular: regular || bold };
+    } catch {
+      return { bold: null, regular: null };
+    }
+  })();
+  return _fontsPromise;
 }
-
-function iconDiamond(cx, cy, s = 1) {
-  return `<g transform="translate(${cx},${cy}) scale(${s})">
-    <polygon points="0,-22 20,-4 0,22 -20,-4" fill="#38bdf8" stroke="#bae6fd" stroke-width="2" stroke-linejoin="round"/>
-    <polyline points="-20,-4 20,-4" stroke="#e0f2fe" stroke-width="1.6"/>
-    <polyline points="-8,-4 0,-22 8,-4 0,22 -8,-4" fill="none" stroke="#e0f2fe" stroke-width="1.3" opacity="0.7"/>
-  </g>`;
-}
-
-function iconCrown(cx, cy, s = 1) {
-  return `<g transform="translate(${cx},${cy}) scale(${s})">
-    <polygon points="-22,14 -24,-10 -10,2 0,-16 10,2 24,-10 22,14" fill="#ffe066" stroke="#b45309" stroke-width="2" stroke-linejoin="round"/>
-    <rect x="-22" y="14" width="44" height="6" rx="2" fill="#ffb703" stroke="#b45309" stroke-width="1.5"/>
-    <circle cx="0" cy="-18" r="3" fill="#fff8eb"/>
-  </g>`;
-}
-
-function iconRat(cx, cy, s = 1) {
-  return `<g transform="translate(${cx},${cy}) scale(${s})">
-    <circle cx="-13" cy="-12" r="9" fill="#a1a1aa" stroke="#52525b" stroke-width="2"/>
-    <circle cx="13" cy="-12" r="9" fill="#a1a1aa" stroke="#52525b" stroke-width="2"/>
-    <circle cx="-13" cy="-12" r="4.5" fill="#fda4af"/>
-    <circle cx="13" cy="-12" r="4.5" fill="#fda4af"/>
-    <ellipse cx="0" cy="4" rx="18" ry="15" fill="#e4e4e7" stroke="#52525b" stroke-width="2"/>
-    <circle cx="-6" cy="1" r="2.4" fill="#18181b"/>
-    <circle cx="6" cy="1" r="2.4" fill="#18181b"/>
-    <circle cx="0" cy="11" r="3.2" fill="#fb7185"/>
-  </g>`;
-}
-
-function iconBomb(cx, cy, s = 1) {
-  return `<g transform="translate(${cx},${cy}) scale(${s})">
-    <circle cx="-2" cy="5" r="16" fill="#27272a" stroke="#f43f5e" stroke-width="2"/>
-    <rect x="-6" y="-14" width="8" height="6" rx="1.5" fill="#52525b"/>
-    <path d="M 0,-14 C 6,-22 14,-20 16,-14" fill="none" stroke="#ffb703" stroke-width="2.5" stroke-linecap="round"/>
-    <circle cx="17" cy="-13" r="4" fill="#fb7185"/>
-    <circle cx="-7" cy="1" r="3.5" fill="#52525b"/>
-  </g>`;
-}
-
-function iconTopHat(cx, cy, s = 1) {
-  return `<g transform="translate(${cx},${cy}) scale(${s})">
-    <rect x="-15" y="-18" width="30" height="22" rx="4" fill="#1c1208" stroke="#ffb703" stroke-width="2"/>
-    <rect x="-15" y="-2" width="30" height="5" fill="#ffb703"/>
-    <rect x="-23" y="4" width="46" height="6" rx="3" fill="#1c1208" stroke="#ffb703" stroke-width="2"/>
-  </g>`;
-}
-
-function slotIcon(code, cx, cy) {
-  if (code === 'C') return iconCheese(cx, cy, 1.0);
-  if (code === 'R') return iconRat(cx, cy, 1.0);
-  if (code === 'D') return iconDiamond(cx, cy, 1.0);
-  if (code === 'K') return iconCrown(cx, cy, 1.0);
-  return iconBomb(cx, cy, 1.0);
-}
-
-function drawDie(cx, cy, val, angle = 0, accent = '#f43f5e') {
-  const pipsMap = {
-    1: [[0, 0]],
-    2: [[-15, -15], [15, 15]],
-    3: [[-15, -15], [0, 0], [15, 15]],
-    4: [[-15, -15], [15, -15], [-15, 15], [15, 15]],
-    5: [[-15, -15], [15, -15], [0, 0], [-15, 15], [15, 15]],
-    6: [[-15, -16], [15, -16], [-15, 0], [15, 0], [-15, 16], [15, 16]],
-  };
-  const pips = (pipsMap[clamp(val, 1, 6)] || pipsMap[1])
-    .map(([px, py]) => `<circle cx="${px}" cy="${py}" r="5.2" fill="${val === 1 ? accent : '#1c1208'}"/>`)
-    .join('');
-  return `<g transform="translate(${cx},${cy}) rotate(${angle})">
-    <rect x="-34" y="-34" width="68" height="68" rx="12" fill="#fff8eb" stroke="#2b1e10" stroke-width="2.5"/>
-    ${pips}
-  </g>`;
-}
-
-function drawPlayingCard(x, y, code) {
-  if (!code || code === '??') {
-    return `<g transform="translate(${x},${y})">
-      <rect width="74" height="104" rx="9" fill="#201811" stroke="#ffb703" stroke-width="2"/>
-      <rect x="8" y="8" width="58" height="88" rx="5" fill="none" stroke="#92400e" stroke-dasharray="4 3"/>
-      <line x1="20" y1="24" x2="54" y2="80" stroke="#ffb703" stroke-width="2" opacity="0.5"/>
-      <line x1="54" y1="24" x2="20" y2="80" stroke="#ffb703" stroke-width="2" opacity="0.5"/>
-    </g>`;
-  }
-  const suit = code.slice(-1);
-  const rank = code.slice(0, -1);
-  const isRed = suit === 'H' || suit === 'D';
-  const col = isRed ? '#dc2626' : '#1c1208';
-  let suitShape = '';
-  if (suit === 'D') suitShape = `<polygon points="37,40 49,58 37,76 25,58" fill="${col}"/>`;
-  else if (suit === 'H') suitShape = `<path d="M37,74 C24,62 20,52 26,45 C30,41 36,44 37,48 C38,44 44,41 48,45 C54,52 50,62 37,74 Z" fill="${col}"/>`;
-  else if (suit === 'S') suitShape = `<path d="M37,40 C50,52 52,62 45,65 C41,66 38,64 37,62 C36,64 33,66 29,65 C22,62 24,52 37,40 Z" fill="${col}"/><polygon points="37,61 42,74 32,74" fill="${col}"/>`;
-  else suitShape = `<circle cx="37" cy="48" r="7.5" fill="${col}"/><circle cx="28" cy="60" r="7.5" fill="${col}"/><circle cx="46" cy="60" r="7.5" fill="${col}"/><polygon points="37,58 42,74 32,74" fill="${col}"/>`;
-
-  return `<g transform="translate(${x},${y})">
-    <rect width="74" height="104" rx="9" fill="#fffaf0" stroke="#e2d5be" stroke-width="1.5"/>
-    <text x="10" y="25" fill="${col}" font-size="19" font-weight="800" font-family="sans-serif">${esc(rank)}</text>
-    ${suitShape}
-    <text x="64" y="95" text-anchor="end" fill="${col}" font-size="15" font-weight="800" font-family="sans-serif">${esc(rank)}</text>
-  </g>`;
-}
-
-// ===== BUILT-IN CRISP VECTOR FONT (Zero missing-font tofu boxes on Vercel!) =====
-const GLYPHS = {
-  A: [7.2, 'M0.5 10 L3.6 0 L6.7 10 M1.6 6.8 L5.6 6.8'],
-  B: [6.8, 'M0.8 10 L0.8 0 L4.2 0 C6.1 0 6.1 4.6 4.1 4.8 L0.8 4.8 M4.1 4.8 C6.5 4.9 6.5 10 4.3 10 L0.8 10'],
-  C: [6.8, 'M6.0 2.0 C5.3 0.5 4.2 0 3.2 0 C1.2 0 0.6 2.0 0.6 5 C0.6 8.0 1.2 10 3.2 10 C4.4 10 5.4 9.3 6.0 8.0'],
-  D: [7.0, 'M0.8 10 L0.8 0 L3.4 0 C5.8 0 6.4 2.0 6.4 5 C6.4 8.0 5.8 10 3.4 10 Z'],
-  E: [6.2, 'M5.6 0 L0.8 0 L0.8 10 L5.6 10 M0.8 4.9 L4.8 4.9'],
-  F: [5.8, 'M5.3 0 L0.8 0 L0.8 10 M0.8 4.9 L4.6 4.9'],
-  G: [7.2, 'M6.3 2.0 C5.6 0.5 4.6 0 3.5 0 C1.4 0 0.6 2.0 0.6 5 C0.6 8.0 1.4 10 3.6 10 C5.4 10 6.4 8.8 6.4 6.6 L6.4 5.2 L3.8 5.2'],
-  H: [7.0, 'M0.8 0 L0.8 10 M6.2 0 L6.2 10 M0.8 4.9 L6.2 4.9'],
-  I: [3.2, 'M1.6 0 L1.6 10'],
-  J: [5.8, 'M5.0 0 L5.0 7.2 C5.0 9.2 4.0 10 2.6 10 C1.4 10 0.7 9.2 0.5 8.0'],
-  K: [6.8, 'M0.8 0 L0.8 10 M6.0 0 L1.2 5.2 L6.2 10'],
-  L: [5.8, 'M0.8 0 L0.8 10 L5.4 10'],
-  M: [8.6, 'M0.8 10 L0.8 0 L4.3 6.5 L7.8 0 L7.8 10'],
-  N: [7.2, 'M0.8 10 L0.8 0 L6.4 10 L6.4 0'],
-  O: [7.4, 'M3.7 0 C1.4 0 0.6 2.0 0.6 5 C0.6 8.0 1.4 10 3.7 10 C6.0 10 6.8 8.0 6.8 5 C6.8 2.0 6.0 0 3.7 0 Z'],
-  P: [6.6, 'M0.8 10 L0.8 0 L4.1 0 C6.1 0 6.1 5.4 4.1 5.4 L0.8 5.4'],
-  Q: [7.6, 'M3.7 0 C1.4 0 0.6 2.0 0.6 5 C0.6 8.0 1.4 10 3.7 10 C6.0 10 6.8 8.0 6.8 5 C6.8 2.0 6.0 0 3.7 0 Z M4.6 7.4 L7.0 10.4'],
-  R: [6.8, 'M0.8 10 L0.8 0 L4.1 0 C6.1 0 6.1 5.2 4.1 5.2 L0.8 5.2 M3.8 5.2 L6.2 10'],
-  S: [6.6, 'M5.8 1.9 C5.4 0.5 4.4 0 3.2 0 C1.6 0 0.7 1.0 0.7 2.4 C0.7 4.2 2.2 4.6 3.5 5.0 C5.0 5.4 6.0 6.0 6.0 7.6 C6.0 9.1 4.8 10 3.2 10 C1.7 10 0.8 9.2 0.5 7.9'],
-  T: [6.6, 'M0.4 0 L6.2 0 M3.3 0 L3.3 10'],
-  U: [7.0, 'M0.8 0 L0.8 6.8 C0.8 9.0 1.8 10 3.5 10 C5.2 10 6.2 9.0 6.2 6.8 L6.2 0'],
-  V: [7.0, 'M0.5 0 L3.5 10 L6.5 0'],
-  W: [9.2, 'M0.5 0 L2.4 10 L4.6 3.2 L6.8 10 L8.7 0'],
-  X: [6.8, 'M0.7 0 L6.1 10 M6.1 0 L0.7 10'],
-  Y: [6.8, 'M0.6 0 L3.4 5.2 L6.2 0 M3.4 5.2 L3.4 10'],
-  Z: [6.6, 'M0.7 0 L5.9 0 L0.7 10 L5.9 10'],
-  '0': [6.8, 'M3.4 0 C1.4 0 0.7 2.0 0.7 5 C0.7 8.0 1.4 10 3.4 10 C5.4 10 6.1 8.0 6.1 5 C6.1 2.0 5.4 0 3.4 0 Z'],
-  '1': [5.0, 'M1.2 2.0 L2.9 0 L2.9 10 M1.1 10 L4.5 10'],
-  '2': [6.4, 'M0.8 2.4 C1.0 0.8 2.0 0 3.3 0 C4.8 0 5.7 1.0 5.7 2.5 C5.7 4.2 4.4 5.3 0.7 10 L5.9 10'],
-  '3': [6.4, 'M0.9 1.6 C1.4 0.4 2.3 0 3.3 0 C4.8 0 5.6 0.9 5.6 2.3 C5.6 3.7 4.7 4.6 3.2 4.7 C4.9 4.9 5.8 5.9 5.8 7.5 C5.8 9.1 4.7 10 3.2 10 C1.9 10 1.1 9.4 0.7 8.3'],
-  '4': [6.8, 'M4.9 10 L4.9 0 L0.6 6.8 L6.3 6.8'],
-  '5': [6.4, 'M5.5 0 L1.2 0 L0.9 4.6 C1.6 3.9 2.4 3.6 3.3 3.6 C4.9 3.6 5.8 4.8 5.8 6.8 C5.8 8.9 4.7 10 3.1 10 C1.8 10 1.0 9.3 0.7 8.2'],
-  '6': [6.6, 'M5.4 1.4 C4.8 0.4 4.0 0 3.2 0 C1.5 0 0.7 1.9 0.7 5.2 C0.7 8.4 1.6 10 3.4 10 C5.0 10 5.9 8.8 5.9 7.0 C5.9 5.1 4.9 4.0 3.4 4.0 C2.1 4.0 1.2 4.7 0.8 5.7'],
-  '7': [6.2, 'M0.6 0 L5.8 0 L2.2 10'],
-  '8': [6.6, 'M3.3 4.7 C1.8 4.7 1.0 3.7 1.0 2.3 C1.0 0.9 1.9 0 3.3 0 C4.7 0 5.6 0.9 5.6 2.3 C5.6 3.7 4.8 4.7 3.3 4.7 Z M3.3 4.7 C1.6 4.7 0.7 5.8 0.7 7.4 C0.7 9.0 1.7 10 3.3 10 C4.9 10 5.9 9.0 5.9 7.4 C5.9 5.8 5.0 4.7 3.3 4.7 Z'],
-  '9': [6.6, 'M1.2 8.6 C1.8 9.6 2.6 10 3.4 10 C5.1 10 5.9 8.1 5.9 4.8 C5.9 1.6 5.0 0 3.2 0 C1.6 0 0.7 1.2 0.7 3.0 C0.7 4.9 1.7 6.0 3.2 6.0 C4.5 6.0 5.4 5.3 5.8 4.3'],
-  ' ': [3.8, ''],
-  '.': [2.6, 'M1.3 9.2 L1.3 10.0'],
-  ',': [2.8, 'M1.5 9.2 L1.0 11.4'],
-  ':': [2.6, 'M1.3 3.2 L1.3 3.8 M1.3 8.2 L1.3 8.8'],
-  '-': [4.8, 'M0.8 5.4 L4.0 5.4'],
-  '+': [6.0, 'M3.0 2.0 L3.0 8.4 M0.6 5.2 L5.4 5.2'],
-  '=': [6.0, 'M0.7 3.8 L5.3 3.8 M0.7 6.8 L5.3 6.8'],
-  '/': [4.8, 'M4.0 0 L0.8 10'],
-  '|': [2.8, 'M1.4 -0.4 L1.4 10.4'],
-  '%': [7.8, 'M6.6 0.4 L1.2 9.6 M1.9 1.3 A1.1 1.1 0 1 0 1.9 3.5 A1.1 1.1 0 1 0 1.9 1.3 M5.9 6.5 A1.1 1.1 0 1 0 5.9 8.7 A1.1 1.1 0 1 0 5.9 6.5'],
-  '!': [2.8, 'M1.4 0 L1.4 6.8 M1.4 9.2 L1.4 10.0'],
-  '?': [6.0, 'M0.9 2.3 C1.1 0.8 2.0 0 3.2 0 C4.6 0 5.4 0.9 5.4 2.2 C5.4 3.7 4.0 4.3 3.1 5.2 L3.1 6.7 M3.1 9.2 L3.1 10.0'],
-  '#': [7.0, 'M2.3 0.5 L1.5 9.5 M5.5 0.5 L4.7 9.5 M0.6 3.5 L6.4 3.5 M0.4 6.8 L6.2 6.8'],
-  '(': [3.6, 'M2.8 -0.4 C1.0 1.6 1.0 8.4 2.8 10.4'],
-  ')': [3.6, 'M0.8 -0.4 C2.6 1.6 2.6 8.4 0.8 10.4'],
-  '[': [3.6, 'M2.9 -0.4 L1.0 -0.4 L1.0 10.4 L2.9 10.4'],
-  ']': [3.6, 'M0.7 -0.4 L2.6 -0.4 L2.6 10.4 L0.7 10.4'],
-  '_': [6.0, 'M0.5 10.2 L5.5 10.2'],
-  "'": [2.4, 'M1.2 0 L1.2 2.4'],
-  '&': [7.2, 'M6.2 10 L1.5 3.6 C0.8 2.6 1.0 0 2.9 0 C4.3 0 4.8 1.2 4.2 2.4 L1.2 6.0 C0.4 7.2 0.8 10 3.0 10 C4.5 10 5.6 8.8 6.4 6.5'],
-  '$': [6.6, 'M3.3 -0.8 L3.3 10.8 M5.5 2.0 C5.0 0.8 4.2 0.4 3.2 0.4 C1.7 0.4 0.9 1.3 0.9 2.5 C0.9 4.2 2.3 4.6 3.5 5.0 C5.0 5.4 5.8 6.0 5.8 7.5 C5.8 8.9 4.8 9.6 3.3 9.6 C1.9 9.6 1.1 9.0 0.7 7.8'],
-  '<': [5.4, 'M4.6 1.5 L0.8 5.0 L4.6 8.5'],
-  '>': [5.4, 'M0.8 1.5 L4.6 5.0 L0.8 8.5'],
-};
 
 function decodeEntities(str) {
   return str.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 }
 
-function replaceTextWithPaths(svg) {
-  return svg.replace(/<text\b([^>]*)>([\s\S]*?)<\/text>/g, (_, attrs, rawInner) => {
+function applyTypography(svg, fonts) {
+  if (!fonts || (!fonts.bold && !fonts.regular)) return svg;
+  return svg.replace(/<text\b([^>]*)>([\s\S]*?)<\/text>/g, (full, attrs, rawInner) => {
     const clean = decodeEntities(rawInner.replace(/<[^>]+>/g, '')).trim();
     if (!clean) return '';
     const getAttr = (k, def) => {
@@ -293,38 +157,336 @@ function replaceTextWithPaths(svg) {
     const weight = parseInt(getAttr('font-weight', '600'), 10) || 600;
     const anchor = getAttr('text-anchor', 'start');
     const ls = parseFloat(getAttr('letter-spacing', '0')) || 0;
+    const opacity = getAttr('opacity', '');
+    const shadow = getAttr('data-shadow', '');
 
-    const scale = (size * 0.72) / 10;
-    const gap = 1.35 + (ls / Math.max(0.1, scale));
-    const chars = [...clean.toUpperCase()];
+    const font = (weight >= 700 ? fonts.bold : fonts.regular) || fonts.bold || fonts.regular;
+    if (!font) return full;
 
-    let totalUnits = 0;
-    for (let i = 0; i < chars.length; i++) {
-      const g = GLYPHS[chars[i]] || GLYPHS[' '];
-      totalUnits += g[0] + (i < chars.length - 1 ? gap : 0);
-    }
-    const totalPx = totalUnits * scale;
+    const opts = { kerning: true, letterSpacing: ls > 0 ? ls / Math.max(8, size) : 0 };
+    const adv = font.getAdvanceWidth(clean, size, opts);
     let startX = x;
-    if (anchor === 'middle') startX = x - totalPx / 2;
-    else if (anchor === 'end') startX = x - totalPx;
-    const topY = y - 10 * scale;
-    const strokeW = weight >= 800 ? 1.55 : weight >= 700 ? 1.32 : 1.08;
+    if (anchor === 'middle') startX = x - adv / 2;
+    else if (anchor === 'end') startX = x - adv;
 
-    let cursor = 0;
-    const parts = [];
-    for (let i = 0; i < chars.length; i++) {
-      const g = GLYPHS[chars[i]] || GLYPHS[' '];
-      if (g[1]) parts.push(`<g transform="translate(${cursor.toFixed(2)},0)"><path d="${g[1]}"/></g>`);
-      cursor += g[0] + gap;
-    }
-
-    return `<g transform="translate(${startX.toFixed(2)},${topY.toFixed(2)}) scale(${scale.toFixed(4)})" fill="none" stroke="${fill}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round">${parts.join('')}</g>`;
+    const d = font.getPath(clean, startX, y, size, opts).toPathData(2);
+    if (!d) return '';
+    const opAttr = opacity ? ` opacity="${opacity}"` : '';
+    const shEl = shadow ? `<path d="${d}" transform="translate(0,1.6)" fill="#000000" opacity="0.48"/>` : '';
+    return `${shEl}<path d="${d}" fill="${fill}"${opAttr}/>`;
   });
+}
+
+// ===== 3D-SHADED PROCEDURAL OBJECTS & MIKE'S FANCLUB SPRITES =====
+function sparkle(cx, cy, size = 10, color = '#ffe066', op = 0.9) {
+  const s = size, m = size * 0.24;
+  return `<path d="M${cx},${cy - s} Q${cx + m},${cy - m} ${cx + s},${cy} Q${cx + m},${cy + m} ${cx},${cy + s} Q${cx - m},${cy + m} ${cx - s},${cy} Q${cx - m},${cy - m} ${cx},${cy - s} Z" fill="${color}" opacity="${op.toFixed(2)}"/>`;
+}
+
+function cheese3D(cx, cy, s = 1) {
+  return `<g transform="translate(${cx},${cy}) scale(${s})">
+    <ellipse cx="2" cy="20" rx="28" ry="7" fill="#000000" opacity="0.35"/>
+    <polygon points="-24,-6 6,-22 26,-11 -22,4" fill="url(#gChTop)" stroke="#92400e" stroke-width="1.3" stroke-linejoin="round"/>
+    <polygon points="-24,-6 -22,4 -22,16 -24,10" fill="#b45309"/>
+    <polygon points="-22,4 26,-11 26,12 -22,16" fill="url(#gChFront)" stroke="#92400e" stroke-width="1.3" stroke-linejoin="round"/>
+    <ellipse cx="-8" cy="9" rx="5.2" ry="4.6" fill="#92400e" opacity="0.68"/>
+    <ellipse cx="-7.2" cy="9.8" rx="4.2" ry="3.4" fill="#d97706" opacity="0.6"/>
+    <ellipse cx="9" cy="5" rx="6.2" ry="5.4" fill="#92400e" opacity="0.68"/>
+    <ellipse cx="9.8" cy="5.8" rx="4.9" ry="4.0" fill="#d97706" opacity="0.58"/>
+    <circle cx="19" cy="-2" r="3.1" fill="#92400e" opacity="0.65"/>
+    <circle cx="-1" cy="-9" r="3.2" fill="#d97706" opacity="0.55"/>
+    <path d="M-20,-4 L6,-19 L22,-10" fill="none" stroke="#fffbeb" stroke-width="1.4" opacity="0.65" stroke-linecap="round"/>
+  </g>`;
+}
+
+function mouse3D(cx, cy, s = 1, facingRight = true) {
+  const sx = facingRight ? s : -s;
+  return `<g transform="translate(${cx},${cy}) scale(${sx},${s})">
+    <ellipse cx="0" cy="18" rx="22" ry="6" fill="#000000" opacity="0.38"/>
+    <path d="M-16,12 C-28,14 -30,2 -22,-2" fill="none" stroke="#f9a8d4" stroke-width="3.2" stroke-linecap="round"/>
+    <ellipse cx="-3" cy="5" rx="18" ry="13" fill="url(#gMouseBody)" stroke="#3f3f46" stroke-width="1.4"/>
+    <circle cx="-5" cy="-9" r="8.5" fill="url(#gMouseEar)" stroke="#3f3f46" stroke-width="1.3"/>
+    <circle cx="-5" cy="-9" r="4.6" fill="#fda4af"/>
+    <circle cx="8" cy="-10" r="8.5" fill="url(#gMouseEar)" stroke="#3f3f46" stroke-width="1.3"/>
+    <circle cx="8" cy="-10" r="4.6" fill="#fda4af"/>
+    <ellipse cx="6" cy="2" rx="14" ry="11" fill="url(#gMouseFace)" stroke="#3f3f46" stroke-width="1.3"/>
+    <ellipse cx="4" cy="-3" rx="6" ry="3.5" fill="#ffffff" opacity="0.22"/>
+    <circle cx="11" cy="-1" r="2.7" fill="#111827"/>
+    <circle cx="11.9" cy="-1.9" r="0.95" fill="#ffffff"/>
+    <ellipse cx="20" cy="3" rx="3.4" ry="2.7" fill="#fb7185" stroke="#be123c" stroke-width="0.9"/>
+    <circle cx="20.8" cy="2.2" r="0.9" fill="#ffe4e6"/>
+    <line x1="15" y1="6" x2="25" y2="5" stroke="#d4d4d8" stroke-width="1" opacity="0.8"/>
+    <line x1="15" y1="8" x2="24" y2="9.5" stroke="#d4d4d8" stroke-width="1" opacity="0.8"/>
+  </g>`;
+}
+
+function crown3D(cx, cy, s = 1) {
+  return `<g transform="translate(${cx},${cy}) scale(${s})">
+    <ellipse cx="0" cy="22" rx="24" ry="5.5" fill="#000000" opacity="0.38"/>
+    <polygon points="-22,12 -26,-12 -10,1 0,-18 10,1 26,-12 22,12" fill="url(#gGold)" stroke="#92400e" stroke-width="1.6" stroke-linejoin="round"/>
+    <polygon points="0,-18 10,1 26,-12 22,12 0,12" fill="#f59e0b" opacity="0.25"/>
+    <rect x="-22" y="11" width="44" height="7" rx="3" fill="url(#gGoldDark)" stroke="#78350f" stroke-width="1.4"/>
+    <circle cx="0" cy="-19" r="3.4" fill="#fffbeb"/>
+    <circle cx="-26" cy="-13" r="2.6" fill="#fde68a"/>
+    <circle cx="26" cy="-13" r="2.6" fill="#fde68a"/>
+    <circle cx="0" cy="5" r="3.2" fill="#f43f5e" stroke="#ffe4e6" stroke-width="1"/>
+    <circle cx="-12" cy="7" r="2.2" fill="#38bdf8"/>
+    <circle cx="12" cy="7" r="2.2" fill="#38bdf8"/>
+  </g>`;
+}
+
+function diamond3D(cx, cy, s = 1) {
+  return `<g transform="translate(${cx},${cy}) scale(${s})">
+    <ellipse cx="0" cy="24" rx="18" ry="5" fill="#000000" opacity="0.35"/>
+    <polygon points="0,-24 22,-5 0,22 -22,-5" fill="url(#gGem)" stroke="#e0f2fe" stroke-width="1.6" stroke-linejoin="round"/>
+    <polygon points="0,-24 9,-5 0,22 -9,-5" fill="#bae6fd" opacity="0.35"/>
+    <polygon points="-22,-5 -9,-5 0,-24" fill="#ffffff" opacity="0.45"/>
+    <polyline points="-22,-5 22,-5" stroke="#e0f2fe" stroke-width="1.3"/>
+  </g>`;
+}
+
+function bomb3D(cx, cy, s = 1) {
+  return `<g transform="translate(${cx},${cy}) scale(${s})">
+    <ellipse cx="0" cy="23" rx="18" ry="5" fill="#000000" opacity="0.42"/>
+    <circle cx="-2" cy="5" r="17" fill="url(#gBomb)" stroke="#52525b" stroke-width="1.5"/>
+    <ellipse cx="-8" cy="-1" rx="5.5" ry="3.5" transform="rotate(-30 -8 -1)" fill="#ffffff" opacity="0.24"/>
+    <rect x="-7" y="-15" width="10" height="6" rx="2" fill="#71717a" stroke="#27272a"/>
+    <path d="M-2,-15 C5,-24 14,-21 17,-14" fill="none" stroke="#d97706" stroke-width="2.6" stroke-linecap="round"/>
+    ${sparkle(18, -13, 7, '#fb7185', 1)}
+    ${sparkle(18, -13, 3.5, '#fef08a', 1)}
+  </g>`;
+}
+
+function topHat3D(cx, cy, s = 1) {
+  return `<g transform="translate(${cx},${cy}) scale(${s})">
+    <ellipse cx="0" cy="8" rx="24" ry="5.5" fill="#000000" opacity="0.35"/>
+    <rect x="-15" y="-20" width="30" height="24" rx="4" fill="url(#gBomb)" stroke="#ffb703" stroke-width="1.6"/>
+    <rect x="-15" y="-3" width="30" height="5.5" fill="url(#gGold)"/>
+    <ellipse cx="0" cy="5" rx="24" ry="5.5" fill="#18120c" stroke="#ffb703" stroke-width="1.8"/>
+    <rect x="-10" y="-17" width="4" height="12" rx="2" fill="#ffffff" opacity="0.16"/>
+  </g>`;
+}
+
+function slotIcon3D(code, cx, cy) {
+  if (code === 'C') return cheese3D(cx, cy, 0.96);
+  if (code === 'R') return mouse3D(cx, cy, 0.92, true);
+  if (code === 'D') return diamond3D(cx, cy, 0.94);
+  if (code === 'K') return crown3D(cx, cy, 0.94);
+  return bomb3D(cx, cy, 0.94);
+}
+
+function die3D(cx, cy, val, angle = 0, accent = '#f43f5e') {
+  const pipsMap = {
+    1: [[0, 0]],
+    2: [[-15, -15], [15, 15]],
+    3: [[-15, -15], [0, 0], [15, 15]],
+    4: [[-15, -15], [15, -15], [-15, 15], [15, 15]],
+    5: [[-15, -15], [15, -15], [0, 0], [-15, 15], [15, 15]],
+    6: [[-15, -16], [15, -16], [-15, 0], [15, 0], [-15, 16], [15, 16]],
+  };
+  const pips = (pipsMap[clamp(val, 1, 6)] || pipsMap[1]).map(([px, py]) => {
+    const col = val === 1 ? accent : '#1f160f';
+    return `<circle cx="${px}" cy="${py + 0.8}" r="5.3" fill="#ffffff" opacity="0.65"/>
+      <circle cx="${px}" cy="${py}" r="5.1" fill="${col}"/>
+      <circle cx="${px - 1.4}" cy="${py - 1.4}" r="1.4" fill="#ffffff" opacity="0.38"/>`;
+  }).join('');
+  return `<g transform="translate(${cx},${cy}) rotate(${angle})">
+    <rect x="-32" y="-26" width="72" height="72" rx="14" fill="#000000" opacity="0.45"/>
+    <rect x="-34" y="-34" width="68" height="72" rx="13" fill="#cdb899" stroke="#785630" stroke-width="1.5"/>
+    <rect x="-34" y="-34" width="68" height="66" rx="13" fill="url(#gDieFace)" stroke="#fffdf7" stroke-width="1.4"/>
+    ${pips}
+  </g>`;
+}
+
+function playingCard3D(x, y, code) {
+  if (!code || code === '??') {
+    return `<g transform="translate(${x},${y})">
+      <rect x="3" y="5" width="74" height="104" rx="10" fill="#000000" opacity="0.42"/>
+      <rect width="74" height="104" rx="10" fill="url(#gObsidian)" stroke="url(#gGold)" stroke-width="2"/>
+      <rect x="8" y="8" width="58" height="88" rx="6" fill="none" stroke="#ffb703" stroke-opacity="0.4" stroke-dasharray="4 3"/>
+      ${cheese3D(37, 54, 0.55)}
+    </g>`;
+  }
+  const suit = code.slice(-1), rank = code.slice(0, -1);
+  const isRed = suit === 'H' || suit === 'D';
+  const col = isRed ? '#dc2626' : '#18120c';
+  let suitShape = '';
+  if (suit === 'D') suitShape = `<polygon points="37,40 49,57 37,74 25,57" fill="${col}"/>`;
+  else if (suit === 'H') suitShape = `<path d="M37,72 C24,60 20,50 26,43 C30,39 36,42 37,46 C38,42 44,39 48,43 C54,50 50,60 37,72 Z" fill="${col}"/>`;
+  else if (suit === 'S') suitShape = `<path d="M37,39 C50,51 52,61 45,64 C41,65 38,63 37,61 C36,63 33,65 29,64 C22,61 24,51 37,39 Z" fill="${col}"/><polygon points="37,60 42,73 32,73" fill="${col}"/>`;
+  else suitShape = `<circle cx="37" cy="47" r="7.5" fill="${col}"/><circle cx="28" cy="59" r="7.5" fill="${col}"/><circle cx="46" cy="59" r="7.5" fill="${col}"/><polygon points="37,57 42,73 32,73" fill="${col}"/>`;
+
+  return `<g transform="translate(${x},${y})">
+    <rect x="3" y="5" width="74" height="104" rx="10" fill="#000000" opacity="0.42"/>
+    <rect width="74" height="104" rx="10" fill="url(#gDieFace)" stroke="#e6d4b5" stroke-width="1.5"/>
+    <text x="10" y="25" fill="${col}" font-size="18" font-weight="800">${esc(rank)}</text>
+    ${suitShape}
+    <text x="64" y="95" text-anchor="end" fill="${col}" font-size="15" font-weight="800">${esc(rank)}</text>
+  </g>`;
+}
+
+// ===== SHARED 3D GRADIENTS & FOIL DEFINITIONS =====
+const SHARED_DEFS = `
+  <linearGradient id="gGold" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#fff3b0"/>
+    <stop offset="45%" stop-color="#ffb703"/>
+    <stop offset="100%" stop-color="#fb8500"/>
+  </linearGradient>
+  <linearGradient id="gGoldDark" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#fb8500"/>
+    <stop offset="100%" stop-color="#92400e"/>
+  </linearGradient>
+  <linearGradient id="gChTop" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#fff5b8"/>
+    <stop offset="100%" stop-color="#ffd166"/>
+  </linearGradient>
+  <linearGradient id="gChFront" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#ffb703"/>
+    <stop offset="100%" stop-color="#d97706"/>
+  </linearGradient>
+  <radialGradient id="gMouseBody" cx="35%" cy="30%" r="70%">
+    <stop offset="0%" stop-color="#cbd5e1"/>
+    <stop offset="55%" stop-color="#64748b"/>
+    <stop offset="100%" stop-color="#334155"/>
+  </radialGradient>
+  <radialGradient id="gMouseFace" cx="40%" cy="30%" r="70%">
+    <stop offset="0%" stop-color="#e2e8f0"/>
+    <stop offset="65%" stop-color="#94a3b8"/>
+    <stop offset="100%" stop-color="#475569"/>
+  </radialGradient>
+  <radialGradient id="gMouseEar" cx="35%" cy="30%" r="70%">
+    <stop offset="0%" stop-color="#94a3b8"/>
+    <stop offset="100%" stop-color="#475569"/>
+  </radialGradient>
+  <linearGradient id="gGem" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#e0f2fe"/>
+    <stop offset="45%" stop-color="#38bdf8"/>
+    <stop offset="100%" stop-color="#0369a1"/>
+  </linearGradient>
+  <radialGradient id="gBomb" cx="32%" cy="28%" r="70%">
+    <stop offset="0%" stop-color="#52525b"/>
+    <stop offset="60%" stop-color="#18181b"/>
+    <stop offset="100%" stop-color="#09090b"/>
+  </radialGradient>
+  <linearGradient id="gDieFace" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#ffffff"/>
+    <stop offset="70%" stop-color="#fef3dc"/>
+    <stop offset="100%" stop-color="#e8d5b5"/>
+  </linearGradient>
+  <linearGradient id="gObsidian" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#211810"/>
+    <stop offset="50%" stop-color="#140e09"/>
+    <stop offset="100%" stop-color="#24180e"/>
+  </linearGradient>
+  <linearGradient id="gCream" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#fffaf0"/>
+    <stop offset="55%" stop-color="#fae6c0"/>
+    <stop offset="100%" stop-color="#f0cb88"/>
+  </linearGradient>
+  <linearGradient id="gBarGold" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#fb8500"/>
+    <stop offset="55%" stop-color="#ffb703"/>
+    <stop offset="100%" stop-color="#fff0a6"/>
+  </linearGradient>
+  <linearGradient id="gReelShade" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#000000" stop-opacity="0.62"/>
+    <stop offset="22%" stop-color="#000000" stop-opacity="0"/>
+    <stop offset="78%" stop-color="#000000" stop-opacity="0"/>
+    <stop offset="100%" stop-color="#000000" stop-opacity="0.62"/>
+  </linearGradient>
+  <pattern id="foilStripes" width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+    <rect width="10" height="24" fill="#ffb703" opacity="0.032"/>
+  </pattern>
+  <pattern id="foilStripesLight" width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+    <rect width="10" height="24" fill="#b45309" opacity="0.045"/>
+  </pattern>
+`;
+
+// ===== SIGNATURE RATBELLION FOIL FRAMES (Rich metallic gold rim + diagonal foil sheen + twinkling stars!) =====
+function foilDarkFrame(W, H, tag, accent, body, frameIdx = 0, totalFrames = 8) {
+  const t = totalFrames > 1 ? frameIdx / totalFrames : 0;
+  const sweepX = -160 + t * (W + 320);
+  const sp1 = 5 + Math.sin(t * Math.PI * 2) * 3.5;
+  const sp2 = 6 + Math.cos(t * Math.PI * 2) * 3.5;
+  const sp3 = 4.5 + Math.sin(t * Math.PI * 2 + 1.8) * 3;
+  return `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <defs>
+      ${SHARED_DEFS}
+      <radialGradient id="glowTop" cx="18%" cy="0%" r="65%">
+        <stop offset="0%" stop-color="${accent}" stop-opacity="0.22"/>
+        <stop offset="100%" stop-color="${accent}" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="glowBot" cx="88%" cy="100%" r="55%">
+        <stop offset="0%" stop-color="#ffb703" stop-opacity="0.16"/>
+        <stop offset="100%" stop-color="#ffb703" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <rect width="${W}" height="${H}" rx="22" fill="url(#gObsidian)"/>
+    <rect width="${W}" height="${H}" rx="22" fill="url(#foilStripes)"/>
+    <rect width="${W}" height="${H}" rx="22" fill="url(#glowTop)"/>
+    <rect width="${W}" height="${H}" rx="22" fill="url(#glowBot)"/>
+    <polygon points="${sweepX.toFixed(0)},6 ${(sweepX + 86).toFixed(0)},6 ${(sweepX + 18).toFixed(0)},${H - 6} ${(sweepX - 68).toFixed(0)},${H - 6}" fill="#ffe066" opacity="0.055"/>
+    <rect x="3" y="3" width="${W - 6}" height="${H - 6}" rx="19" fill="none" stroke="url(#gGold)" stroke-width="3.2"/>
+    <rect x="9" y="9" width="${W - 18}" height="${H - 18}" rx="15" fill="none" stroke="${accent}" stroke-opacity="0.32" stroke-width="1"/>
+    ${sparkle(W - 36, 36, sp1, '#ffe066', 0.85)}
+    ${sparkle(42, H - 30, sp2, '#ffb703', 0.65)}
+    ${sparkle(W - 76, H - 34, sp3, '#fff3b0', 0.55)}
+    <rect x="22" y="18" width="${Math.min(W - 140, Math.max(118, tag.length * 8.4 + 30))}" height="26" rx="13" fill="#21170e" stroke="url(#gGold)" stroke-opacity="0.7" stroke-width="1.3"/>
+    <text x="36" y="35" fill="#ffe066" font-size="11.5" font-weight="800" letter-spacing="1.1">${esc(tag)}</text>
+    <text x="${W - 22}" y="${H - 15}" text-anchor="end" fill="#bfa98e" font-size="10" font-weight="700" opacity="0.85">MIKE'S FANCLUB</text>
+    ${body}
+  </svg>`;
+}
+
+function foilBrightFrame(W, H, tag, accent, body, frameIdx = 0, totalFrames = 8) {
+  const t = totalFrames > 1 ? frameIdx / totalFrames : 0;
+  const sweepX = -160 + t * (W + 320);
+  const sp1 = 5 + Math.sin(t * Math.PI * 2) * 3;
+  const sp2 = 6 + Math.cos(t * Math.PI * 2) * 3;
+  return `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <defs>
+      ${SHARED_DEFS}
+      <radialGradient id="glowWarm" cx="85%" cy="15%" r="55%">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.55"/>
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <rect width="${W}" height="${H}" rx="22" fill="url(#gCream)"/>
+    <rect width="${W}" height="${H}" rx="22" fill="url(#foilStripesLight)"/>
+    <rect width="${W}" height="${H}" rx="22" fill="url(#glowWarm)"/>
+    <circle cx="${W - 56}" cy="44" r="24" fill="#d97706" opacity="0.09"/>
+    <circle cx="${W - 122}" cy="${H - 42}" r="32" fill="#f59e0b" opacity="0.08"/>
+    <circle cx="52" cy="${H - 34}" r="18" fill="#d97706" opacity="0.08"/>
+    <polygon points="${sweepX.toFixed(0)},6 ${(sweepX + 92).toFixed(0)},6 ${(sweepX + 24).toFixed(0)},${H - 6} ${(sweepX - 68).toFixed(0)},${H - 6}" fill="#ffffff" opacity="0.22"/>
+    <rect x="3" y="3" width="${W - 6}" height="${H - 6}" rx="19" fill="none" stroke="${accent}" stroke-width="3.2"/>
+    <rect x="9" y="9" width="${W - 18}" height="${H - 18}" rx="15" fill="none" stroke="#92400e" stroke-opacity="0.26" stroke-width="1"/>
+    ${sparkle(W - 34, 34, sp1, '#d97706', 0.72)}
+    ${sparkle(36, H - 28, sp2, '#b45309', 0.55)}
+    <rect x="22" y="18" width="${Math.min(W - 140, Math.max(118, tag.length * 8.4 + 30))}" height="26" rx="13" fill="#23160a" stroke="url(#gGold)" stroke-width="1.2"/>
+    <text x="36" y="35" fill="#ffe066" font-size="11.5" font-weight="800" letter-spacing="1.1">${esc(tag)}</text>
+    <text x="${W - 22}" y="${H - 15}" text-anchor="end" fill="#6b340a" font-size="10" font-weight="800">MIKE'S FANCLUB</text>
+    ${body}
+  </svg>`;
+}
+
+// ===== 3D PROGRESS BAR WITH RIDING MIKE MOUSE CHASING 3D CHEESE (Richard Rank Card Inspired!) =====
+function mouseProgressBar(x, y, width, pct, frameIdx = 0) {
+  const p = clamp(pct, 0, 1);
+  const fillW = Math.max(18, Math.round(width * p));
+  const bob = Math.sin((frameIdx / 4) * Math.PI) * 2.5;
+  const mx = x + fillW - 4;
+  return `
+    <rect x="${x}" y="${y}" width="${width}" height="22" rx="11" fill="#0d0906" stroke="#4a3623" stroke-width="1.5"/>
+    <rect x="${x + 2}" y="${y + 2}" width="${Math.max(14, fillW - 4)}" height="18" rx="9" fill="url(#gBarGold)"/>
+    <rect x="${x + 6}" y="${y + 4}" width="${Math.max(8, fillW - 12)}" height="5" rx="2.5" fill="#ffffff" opacity="0.35"/>
+    ${mouse3D(mx, y + 6 + bob, 0.72, true)}
+    ${cheese3D(x + width + 28, y + 9 - bob * 0.5, 0.62)}
+  `;
 }
 
 // ===== ENCODERS =====
 async function renderGif(frames, width, height, { repeat = 0 } = {}) {
-  const sharpMod = await import('sharp');
+  const [sharpMod, fonts] = await Promise.all([import('sharp'), loadFonts()]);
   const sharp = sharpMod.default || sharpMod;
   try {
     const gifMod = await import('gifenc');
@@ -333,19 +495,19 @@ async function renderGif(frames, width, height, { repeat = 0 } = {}) {
 
     const rawFrames = await Promise.all(
       frames.map(async (f) => {
-        const { data } = await sharp(Buffer.from(replaceTextWithPaths(f.svg)))
+        const { data } = await sharp(Buffer.from(applyTypography(f.svg, fonts)))
           .resize(width, height)
           .ensureAlpha()
           .raw()
           .toBuffer({ resolveWithObject: true });
-        return { data, delay: f.delay || 140 };
+        return { data, delay: f.delay || 110 };
       })
     );
 
     const gif = GIFEncoder();
     for (let i = 0; i < rawFrames.length; i++) {
       const { data, delay } = rawFrames[i];
-      const palette = quantize(data, 128, { format: 'rgb565' });
+      const palette = quantize(data, 160, { format: 'rgb565' });
       const index = applyPalette(data, palette, 'rgb565');
       gif.writeFrame(index, width, height, { palette, delay, repeat: i === 0 ? repeat : undefined });
     }
@@ -356,16 +518,16 @@ async function renderGif(frames, width, height, { repeat = 0 } = {}) {
     });
   } catch {
     const last = frames[frames.length - 1];
-    const png = await sharp(Buffer.from(replaceTextWithPaths(last.svg))).png().toBuffer();
+    const png = await sharp(Buffer.from(applyTypography(last.svg, fonts))).png().toBuffer();
     return new Response(png, { status: 200, headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } });
   }
 }
 
 async function renderPng(svg) {
   try {
-    const sharpMod = await import('sharp');
+    const [sharpMod, fonts] = await Promise.all([import('sharp'), loadFonts()]);
     const sharp = sharpMod.default || sharpMod;
-    const png = await sharp(Buffer.from(replaceTextWithPaths(svg))).png().toBuffer();
+    const png = await sharp(Buffer.from(applyTypography(svg, fonts))).png().toBuffer();
     return new Response(png, {
       status: 200,
       headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store, no-cache, must-revalidate' },
@@ -375,212 +537,234 @@ async function renderPng(svg) {
   }
 }
 
-// ===== MIKE'S FANCLUB FRAMES (NO LEFT STRIPE! Full rounded border + Swiss cheese dots + subtle shimmer!) =====
-function swissBackdrop(W, H, dark, shift = 0) {
-  const c1 = dark ? '#ffb703' : '#f59e0b';
-  const c2 = dark ? '#fb8500' : '#d97706';
-  const op1 = dark ? '0.06' : '0.11';
-  const op2 = dark ? '0.045' : '0.08';
-  const sx = shift * 18;
-  return `
-    <circle cx="${W - 48 - (sx % 24)}" cy="38" r="22" fill="${c1}" opacity="${op1}"/>
-    <circle cx="${W - 118}" cy="${H - 42}" r="30" fill="${c2}" opacity="${op2}"/>
-    <circle cx="58" cy="${H - 36}" r="16" fill="${c1}" opacity="${op1}"/>
-    <circle cx="${Math.round(W * 0.52)}" cy="28" r="11" fill="${c2}" opacity="${op2}"/>
-    <circle cx="${W - 34}" cy="${Math.round(H * 0.55)}" r="13" fill="${c1}" opacity="${op2}"/>
-    <g opacity="${dark ? '0.07' : '0.10'}" transform="translate(${W - 92},${H - 58}) scale(0.85)">${iconCheese(0, 0, 1, c1, c2)}</g>
-  `;
+// ===== 1. 3D CASINO ROULETTE (10-frame smooth mahogany & brass spinning wheel!) =====
+function buildRouletteFrames(sp) {
+  const W = 660, H = 286;
+  const landedNum = clamp(Number(sp.get('n') ?? 17), 0, 36);
+  const landedCol = (sp.get('c') || 'red').toLowerCase();
+  const pickCol = (sp.get('p') || 'red').toUpperCase();
+  const won = sp.get('w') === '1';
+  const diff = Number(sp.get('d') || 0);
+  const colHex = (c) => (c === 'green' ? '#16a34a' : c === 'red' ? '#dc2626' : '#181410');
+
+  const frames = [];
+  for (let f = 0; f < 10; f++) {
+    const done = f === 9;
+    const ease = 1 - Math.pow(1 - f / 9, 2);
+    const rot = ease * 340;
+    const showNum = done ? landedNum : ((landedNum + (9 - f) * 5) % 37);
+    const showCol = done ? landedCol : (showNum === 0 ? 'green' : showNum % 2 === 0 ? 'black' : 'red');
+    const accent = done ? (won ? '#34d399' : '#f43f5e') : '#ffb703';
+
+    const pockets = Array.from({ length: 18 }, (_, i) => {
+      const ang = (i * 20 + rot) * (Math.PI / 180);
+      const x1 = (Math.cos(ang) * 44).toFixed(1), y1 = (Math.sin(ang) * 44).toFixed(1);
+      const x2 = (Math.cos(ang) * 76).toFixed(1), y2 = (Math.sin(ang) * 76).toFixed(1);
+      const px = (Math.cos(ang + 0.17) * 62).toFixed(1), py = (Math.sin(ang + 0.17) * 62).toFixed(1);
+      const pCol = i === 0 ? '#16a34a' : i % 2 === 0 ? '#dc2626' : '#1c1713';
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#ffb703" stroke-opacity="0.38" stroke-width="1.2"/>
+        <circle cx="${px}" cy="${py}" r="6.2" fill="${pCol}" stroke="#fde68a" stroke-opacity="0.4" stroke-width="0.9"/>`;
+    }).join('');
+
+    const ballAng = (-f * 62) * (Math.PI / 180);
+    const ballR = done ? 62 : 76 - f * 1.4;
+    const bx = (Math.cos(ballAng) * ballR).toFixed(1);
+    const by = (Math.sin(ballAng) * ballR).toFixed(1);
+
+    frames.push({
+      delay: done ? 6000 : 105,
+      svg: foilDarkFrame(W, H, 'ALLEY ROULETTE', accent, `
+        <g transform="translate(154,148)">
+          <ellipse cx="4" cy="14" rx="88" ry="82" fill="#000000" opacity="0.5"/>
+          <circle r="86" fill="#451a03" stroke="url(#gGold)" stroke-width="4"/>
+          <circle r="77" fill="#18120c" stroke="#78350f" stroke-width="2"/>
+          ${pockets}
+          <circle r="40" fill="${colHex(showCol)}" stroke="url(#gGold)" stroke-width="3"/>
+          <circle r="33" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1.2"/>
+          <text x="0" y="9" text-anchor="middle" fill="#fff8eb" font-size="26" font-weight="800" data-shadow="1">${showNum}</text>
+          <circle cx="${bx}" cy="${by}" r="5.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+        </g>
+        <rect x="276" y="70" width="350" height="156" rx="16" fill="#17110b" stroke="url(#gGold)" stroke-opacity="0.35" stroke-width="1.4"/>
+        <text x="298" y="106" fill="#c8b39a" font-size="13" font-weight="700">${done ? 'BALL SETTLED ON' : `BET ON ${pickCol}  |  WHEEL SPINNING`}</text>
+        <text x="298" y="156" fill="#fff8eb" font-size="38" font-weight="800" data-shadow="1">${done ? `${landedNum} ${landedCol.toUpperCase()}` : `${showNum} ...`}</text>
+        <text x="298" y="198" fill="${accent}" font-size="20" font-weight="800">${done ? (won ? `WIN  +${num(diff)} CHEESE CHIPS` : `LOSS  -${num(Math.abs(diff))} CHEESE CHIPS`) : 'NO MORE BETS'}</text>
+      `, f, 10),
+    });
+  }
+  return { frames, W, H, repeat: -1 };
 }
 
-function shimmerSweep(W, H, f, accent) {
-  if (f < 0) return '';
-  const x = -120 + f * Math.round((W + 240) / 4);
-  return `<polygon points="${x},8 ${x + 76},8 ${x + 20},${H - 8} ${x - 56},${H - 8}" fill="${accent}" opacity="0.06"/>`;
-}
-
-// BRIGHT CREAMY CHEDDAR FRAME (Positive / Earn / Honest / Gear)
-function brightFrame(W, H, tag, accent, body, shimmerFrame = -1) {
-  return `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-    <defs>
-      <linearGradient id="bgB" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#fff8e7"/>
-        <stop offset="55%" stop-color="#fdeed0"/>
-        <stop offset="100%" stop-color="#f9e1b3"/>
-      </linearGradient>
-    </defs>
-    <rect width="${W}" height="${H}" rx="20" fill="url(#bgB)"/>
-    <rect x="4" y="4" width="${W - 8}" height="${H - 8}" rx="17" fill="none" stroke="${accent}" stroke-width="3"/>
-    ${swissBackdrop(W, H, false, shimmerFrame > 0 ? shimmerFrame : 0)}
-    ${shimmerSweep(W, H, shimmerFrame, '#ffffff')}
-    <rect x="20" y="16" width="${Math.min(W - 140, Math.max(120, tag.length * 8.2 + 28))}" height="24" rx="12" fill="#241608"/>
-    <text x="34" y="32" fill="#ffe066" font-size="11" font-weight="800" letter-spacing="1.2" font-family="sans-serif">${esc(tag)}</text>
-    <text x="${W - 22}" y="${H - 14}" text-anchor="end" fill="#6b340a" font-size="10" font-weight="800" font-family="sans-serif">MIKES FANCLUB</text>
-    ${body}
-  </svg>`;
-}
-
-// DARK ESPRESSO & CHEDDAR FRAME (Shady / Casino / Duel / Outlaw / Market)
-function darkFrame(W, H, tag, accent, body, shimmerFrame = -1) {
-  return `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-    <defs>
-      <linearGradient id="bgD" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#1a130c"/>
-        <stop offset="55%" stop-color="#120d09"/>
-        <stop offset="100%" stop-color="#1f150d"/>
-      </linearGradient>
-    </defs>
-    <rect width="${W}" height="${H}" rx="20" fill="url(#bgD)"/>
-    <rect x="4" y="4" width="${W - 8}" height="${H - 8}" rx="17" fill="none" stroke="${accent}" stroke-opacity="0.72" stroke-width="2.8"/>
-    ${swissBackdrop(W, H, true, shimmerFrame > 0 ? shimmerFrame : 0)}
-    ${shimmerSweep(W, H, shimmerFrame, '#ffe066')}
-    <rect x="20" y="16" width="${Math.min(W - 140, Math.max(120, tag.length * 8.2 + 28))}" height="24" rx="12" fill="#261b11" stroke="${accent}" stroke-opacity="0.5"/>
-    <text x="34" y="32" fill="#ffe066" font-size="11" font-weight="800" letter-spacing="1.2" font-family="sans-serif">${esc(tag)}</text>
-    <text x="${W - 22}" y="${H - 14}" text-anchor="end" fill="#bfa98e" font-size="9.5" font-weight="700" font-family="sans-serif">MIKES FANCLUB</text>
-    ${body}
-  </svg>`;
-}
-
-// ===== ACTION GAME ANIMATIONS (High-Res 640x280, Calm 6s Final Hold) =====
+// ===== 2. 3D CURVED SLOTS (10-frame smooth barrel reels + LED lights!) =====
 function buildSlotsFrames(sp) {
-  const W = 640, H = 276;
+  const W = 660, H = 286;
   const finalR = (sp.get('r') || 'C,R,C').split(',').slice(0, 3);
   const won = sp.get('w') === '1';
   const diff = Number(sp.get('d') || 0);
   const syms = ['C', 'R', 'D', 'K', 'B'];
   const frames = [];
-  for (let f = 0; f < 7; f++) {
-    const lock0 = f >= 3, lock1 = f >= 5, lock2 = f >= 6;
+  for (let f = 0; f < 10; f++) {
+    const lock0 = f >= 4, lock1 = f >= 7, lock2 = f >= 9;
     const r0 = lock0 ? finalR[0] : syms[(f * 2 + 1) % 5];
     const r1 = lock1 ? finalR[1] : syms[(f * 3 + 2) % 5];
     const r2 = lock2 ? finalR[2] : syms[(f * 4 + 3) % 5];
-    const done = f === 6;
+    const done = f === 9;
     const accent = done ? (won ? '#34d399' : '#f43f5e') : '#c084fc';
-    const foot = done ? (won ? `WIN  +${num(diff)} CHEESE CHIPS` : `LOSS  -${num(Math.abs(diff))} CHEESE CHIPS`) : 'REELS SPINNING...';
+    const foot = done ? (won ? `JACKPOT  +${num(diff)} CHEESE CHIPS` : `LOSS  -${num(Math.abs(diff))} CHEESE CHIPS`) : 'SPINNING 3D REELS...';
+
+    const leds = Array.from({ length: 11 }, (_, i) => {
+      const lx = 78 + i * 50;
+      const lit = (i + f) % 2 === 0;
+      return `<circle cx="${lx}" cy="54" r="4" fill="${lit ? '#ffe066' : '#573f29'}"/>`;
+    }).join('');
+
     const boxes = [r0, r1, r2].map((code, i) => {
       const locked = (i === 0 && lock0) || (i === 1 && lock1) || (i === 2 && lock2);
-      const bx = 86 + i * 162;
-      const stroke = locked ? (done && won ? '#34d399' : '#ffb703') : '#3d2d1f';
-      return `<rect x="${bx}" y="62" width="142" height="132" rx="14" fill="#120c08" stroke="${stroke}" stroke-width="${locked ? 3 : 1.5}"/>${slotIcon(code, bx + 71, 128)}`;
+      const bx = 76 + i * 174;
+      const stroke = locked ? (done && won ? '#34d399' : '#ffb703') : '#4a3623';
+      const yShift = locked ? 0 : ((f % 2 === 0 ? -9 : 9));
+      return `
+        <rect x="${bx}" y="68" width="156" height="134" rx="16" fill="#18120c" stroke="${stroke}" stroke-width="${locked ? 3 : 1.6}"/>
+        <g transform="translate(0,${yShift})">${slotIcon3D(code, bx + 78, 134)}</g>
+        <rect x="${bx + 2}" y="70" width="152" height="130" rx="14" fill="url(#gReelShade)"/>
+      `;
     }).join('');
+
     frames.push({
-      delay: done ? 6000 : 140,
-      svg: darkFrame(W, H, 'ALLEY SLOTS', accent, `${boxes}<text x="${W / 2}" y="238" text-anchor="middle" fill="${done ? accent : '#bfa98e'}" font-size="21" font-weight="800" font-family="sans-serif">${esc(foot)}</text>`),
+      delay: done ? 6000 : 100,
+      svg: foilDarkFrame(W, H, 'ALLEY SLOTS', accent, `
+        ${leds}
+        ${boxes}
+        <text x="${W / 2}" y="244" text-anchor="middle" fill="${done ? accent : '#c8b39a'}" font-size="22" font-weight="800" data-shadow="1">${esc(foot)}</text>
+      `, f, 10),
     });
   }
   return { frames, W, H, repeat: -1 };
 }
 
+// ===== 3. 3D METALLIC COIN TOSS (10 frames with 3D cylindrical rim + moving shine!) =====
 function buildCoinFrames(sp) {
-  const W = 640, H = 276;
+  const W = 660, H = 282;
   const res = (sp.get('res') || 'heads').toUpperCase();
   const pick = (sp.get('p') || 'heads').toUpperCase();
   const won = sp.get('w') === '1';
   const diff = Number(sp.get('d') || 0);
-  const widths = [60, 26, 8, 30, 60, 24, 60];
-  const heights = [138, 110, 92, 98, 116, 132, 138];
+  const widths = [62, 42, 16, 8, 28, 60, 38, 14, 44, 62];
+  const ys = [148, 118, 94, 84, 96, 118, 136, 146, 144, 148];
   const frames = [];
-  for (let f = 0; f < 7; f++) {
-    const done = f === 6;
-    const rx = widths[f], cy = heights[f];
+  for (let f = 0; f < 10; f++) {
+    const done = f === 9;
+    const rx = widths[f], cy = ys[f];
+    const thick = Math.max(4, Math.round((64 - rx) * 0.22));
     const face = done ? res : (f % 2 === 0 ? 'HEADS' : 'TAILS');
     const accent = done ? (won ? '#34d399' : '#f43f5e') : '#ffb703';
-    const label = done ? (won ? `+${num(diff)} CHEESE CHIPS` : `-${num(Math.abs(diff))} CHEESE CHIPS`) : `PICKED ${pick}`;
+    const label = done ? (won ? `WIN  +${num(diff)} CHEESE CHIPS` : `LOSS  -${num(Math.abs(diff))} CHEESE CHIPS`) : `CALLED ${pick}`;
     frames.push({
-      delay: done ? 6000 : 130,
-      svg: darkFrame(W, H, 'COIN TOSS', accent, `
-        <ellipse cx="176" cy="218" rx="${Math.max(16, rx * 0.72)}" ry="8" fill="#000" opacity="0.45"/>
-        <ellipse cx="176" cy="${cy}" rx="${rx}" ry="60" fill="#ffb703" stroke="#ffe066" stroke-width="3.5"/>
-        ${rx > 20 ? `<ellipse cx="176" cy="${cy}" rx="${rx - 9}" ry="49" fill="none" stroke="#92400e" stroke-width="2"/><text x="176" y="${cy + 7}" text-anchor="middle" fill="#241608" font-size="16" font-weight="800" font-family="sans-serif">${esc(face)}</text>` : ''}
-        <text x="298" y="114" fill="#bfa98e" font-size="14" font-weight="700" font-family="sans-serif">${done ? 'LANDED ON' : 'IN THE AIR'}</text>
-        <text x="298" y="158" fill="#fff8eb" font-size="38" font-weight="800" font-family="sans-serif">${done ? esc(res) : '...'}</text>
-        <text x="298" y="198" fill="${accent}" font-size="20" font-weight="800" font-family="sans-serif">${esc(label)}</text>
-      `),
+      delay: done ? 6000 : 95,
+      svg: foilDarkFrame(W, H, 'GOLD COIN TOSS', accent, `
+        <ellipse cx="176" cy="226" rx="${Math.max(18, rx * 0.85)}" ry="9" fill="#000000" opacity="0.48"/>
+        <ellipse cx="${176 + thick}" cy="${cy + 2}" rx="${rx}" ry="62" fill="#92400e"/>
+        <ellipse cx="176" cy="${cy}" rx="${rx}" ry="62" fill="url(#gGold)" stroke="#fff3b0" stroke-width="2.8"/>
+        ${rx > 22 ? `<ellipse cx="176" cy="${cy}" rx="${rx - 10}" ry="50" fill="none" stroke="#92400e" stroke-width="1.8" stroke-dasharray="4 3"/>
+          <text x="176" y="${cy + 7}" text-anchor="middle" fill="#2b1604" font-size="18" font-weight="800">${esc(face)}</text>` : ''}
+        <rect x="282" y="72" width="346" height="150" rx="16" fill="#17110b" stroke="url(#gGold)" stroke-opacity="0.35" stroke-width="1.4"/>
+        <text x="304" y="108" fill="#c8b39a" font-size="13.5" font-weight="700">${done ? 'LANDED FACE UP' : 'FLIPPING IN MID-AIR'}</text>
+        <text x="304" y="156" fill="#fff8eb" font-size="40" font-weight="800" data-shadow="1">${done ? esc(res) : '...'}</text>
+        <text x="304" y="196" fill="${accent}" font-size="20" font-weight="800">${esc(label)}</text>
+      `, f, 10),
     });
   }
   return { frames, W, H, repeat: -1 };
 }
 
+// ===== 4. 3D BEVELED DICE (8 frames tumbling across felt table!) =====
 function buildDiceFrames(sp) {
-  const W = 640, H = 276;
+  const W = 660, H = 282;
   const d1 = clamp(Number(sp.get('d1') || 3), 1, 6);
   const d2 = clamp(Number(sp.get('d2') || 4), 1, 6);
   const pick = (sp.get('p') || 'high').toUpperCase();
   const won = sp.get('w') === '1';
   const diff = Number(sp.get('d') || 0);
   const frames = [];
-  for (let f = 0; f < 6; f++) {
-    const done = f === 5;
+  for (let f = 0; f < 8; f++) {
+    const done = f === 7;
     const v1 = done ? d1 : ((f * 2 + d1) % 6) + 1;
     const v2 = done ? d2 : ((f * 3 + d2 + 2) % 6) + 1;
-    const a1 = done ? 0 : (f % 2 === 0 ? -18 : 16);
-    const a2 = done ? 0 : (f % 2 === 0 ? 15 : -19);
+    const a1 = done ? 0 : (-30 + f * 11) * (f % 2 === 0 ? 1 : -1);
+    const a2 = done ? 0 : (28 - f * 9) * (f % 2 === 0 ? -1 : 1);
+    const yOff = done ? 0 : -Math.abs(Math.sin(f * 1.1)) * 22;
     const accent = done ? (won ? '#34d399' : '#f43f5e') : '#c084fc';
-    const sub = done ? (won ? `WIN  +${num(diff)} CHEESE CHIPS` : `LOSS  -${num(Math.abs(diff))} CHEESE CHIPS`) : `BET: ${pick}`;
+    const sub = done ? (won ? `WIN  +${num(diff)} CHEESE CHIPS` : `LOSS  -${num(Math.abs(diff))} CHEESE CHIPS`) : `BET ON ${pick}`;
     frames.push({
-      delay: done ? 6000 : 140,
-      svg: darkFrame(W, H, 'BACK-ALLEY DICE', accent, `
-        ${drawDie(done ? 132 : 114 + f * 4, 142, v1, a1, accent)}
-        ${drawDie(done ? 236 : 254 - f * 4, 142, v2, a2, accent)}
-        <text x="336" y="114" fill="#bfa98e" font-size="14" font-weight="700" font-family="sans-serif">${done ? 'TOTAL' : 'ROLLING'}</text>
-        <text x="336" y="160" fill="#fff8eb" font-size="40" font-weight="800" font-family="sans-serif">${done ? `${d1} + ${d2} = ${d1 + d2}` : '...'}</text>
-        <text x="336" y="198" fill="${accent}" font-size="19" font-weight="800" font-family="sans-serif">${esc(sub)}</text>
-      `),
+      delay: done ? 6000 : 105,
+      svg: foilDarkFrame(W, H, 'BACK-ALLEY DICE', accent, `
+        <rect x="44" y="70" width="260" height="156" rx="16" fill="#0d2419" stroke="#166534" stroke-width="2"/>
+        ${die3D(done ? 124 : 106 + f * 3, 148 + yOff, v1, a1, accent)}
+        ${die3D(done ? 228 : 244 - f * 2, 148 - yOff * 0.6, v2, a2, accent)}
+        <text x="334" y="108" fill="#c8b39a" font-size="13.5" font-weight="700">${done ? 'DICE TOTAL' : 'ROLLING ON FELT'}</text>
+        <text x="334" y="158" fill="#fff8eb" font-size="42" font-weight="800" data-shadow="1">${done ? `${d1} + ${d2} = ${d1 + d2}` : '...'}</text>
+        <text x="334" y="200" fill="${accent}" font-size="20" font-weight="800">${esc(sub)}</text>
+      `, f, 8),
     });
   }
   return { frames, W, H, repeat: -1 };
 }
 
+// ===== 5. 3D MOUSETRAP CRASH (8 frames) =====
 function buildTrapFrames(sp) {
-  const W = 640, H = 276;
+  const W = 660, H = 282;
   const target = sp.get('m') || '2x';
   const won = sp.get('w') === '1';
   const diff = Number(sp.get('d') || 0);
   const tNum = parseFloat(target) || 2;
   const frames = [];
-  for (let f = 0; f < 7; f++) {
-    const done = f === 6;
-    const prog = (f + 1) / 7;
+  for (let f = 0; f < 8; f++) {
+    const done = f === 7;
+    const prog = (f + 1) / 8;
     const curM = done ? (won ? tNum : Math.max(1.0, tNum * 0.85)) : (1 + (tNum - 1) * prog);
     const snapped = done && !won;
     const accent = done ? (won ? '#34d399' : '#f43f5e') : '#ffb703';
-    const barW = Math.round(560 * (snapped ? 0.78 : prog));
+    const barW = Math.round(580 * (snapped ? 0.78 : prog));
     frames.push({
-      delay: done ? 6000 : 140,
-      svg: darkFrame(W, H, 'MOUSETRAP CRASH', accent, `
-        <g transform="translate(${snapped ? 5 : 0},0)">
-          <rect x="44" y="72" width="166" height="92" rx="12" fill="#271d14" stroke="#6b4e31" stroke-width="2.5"/>
-          <line x1="74" y1="118" x2="180" y2="118" stroke="#71717a" stroke-width="3.5"/>
+      delay: done ? 6000 : 110,
+      svg: foilDarkFrame(W, H, 'MOUSETRAP CRASH', accent, `
+        <g transform="translate(${snapped ? 6 : 0},0)">
+          <rect x="44" y="72" width="176" height="98" rx="14" fill="#451a03" stroke="#92400e" stroke-width="2.5"/>
+          <rect x="48" y="76" width="168" height="90" rx="11" fill="#78350f" opacity="0.55"/>
+          <line x1="72" y1="121" x2="192" y2="121" stroke="#a1a1aa" stroke-width="4"/>
           ${snapped
-            ? `<rect x="56" y="102" width="142" height="32" rx="6" fill="#f43f5e"/><text x="127" y="124" text-anchor="middle" fill="#fff" font-size="18" font-weight="800" font-family="sans-serif">SNAP!</text>`
-            : `${iconCheese(127, 118, 0.92)}<path d="M66,86 L188,86" stroke="${accent}" stroke-width="3" stroke-dasharray="6 4"/>`}
+            ? `<rect x="58" y="102" width="148" height="36" rx="8" fill="#f43f5e" stroke="#fecdd3" stroke-width="1.5"/><text x="132" y="127" text-anchor="middle" fill="#fff" font-size="20" font-weight="800">SNAP!</text>`
+            : `${cheese3D(132, 121, 0.92)}<path d="M68,88 L196,88" stroke="${accent}" stroke-width="3" stroke-dasharray="6 4"/>`}
         </g>
-        <text x="246" y="108" fill="#bfa98e" font-size="14" font-weight="700" font-family="sans-serif">TARGET ${esc(target)}</text>
-        <text x="246" y="156" fill="${accent}" font-size="44" font-weight="800" font-family="sans-serif">${snapped ? 'SNAPPED' : `${curM.toFixed(2)}X`}</text>
-        <rect x="40" y="192" width="560" height="16" rx="8" fill="#2a2016"/>
-        <rect x="40" y="192" width="${barW}" height="16" rx="8" fill="${accent}"/>
-        <text x="600" y="238" text-anchor="end" fill="${done ? accent : '#bfa98e'}" font-size="17" font-weight="800" font-family="sans-serif">${done ? (won ? `CASHED  +${num(diff)} CHEESE CHIPS` : `LOST  -${num(Math.abs(diff))} CHEESE CHIPS`) : 'HOLDING NERVE...'}</text>
-      `),
+        <text x="256" y="108" fill="#c8b39a" font-size="14" font-weight="700">TARGET ${esc(target)}</text>
+        <text x="256" y="158" fill="${accent}" font-size="46" font-weight="800" data-shadow="1">${snapped ? 'SNAPPED' : `${curM.toFixed(2)}X`}</text>
+        <rect x="40" y="196" width="580" height="16" rx="8" fill="#261b11"/>
+        <rect x="40" y="196" width="${barW}" height="16" rx="8" fill="${accent}"/>
+        <text x="620" y="244" text-anchor="end" fill="${done ? accent : '#c8b39a'}" font-size="18" font-weight="800">${done ? (won ? `CASHED  +${num(diff)} CHEESE CHIPS` : `LOST  -${num(Math.abs(diff))} CHEESE CHIPS`) : 'HOLDING NERVE...'}</text>
+      `, f, 8),
     });
   }
   return { frames, W, H, repeat: -1 };
 }
 
+// ===== 6. 3-CUP SHELL GAME =====
 function buildCupsFrames(sp) {
-  const W = 640, H = 286;
+  const W = 660, H = 290;
   const st = sp.get('st') || 'shuffle';
   const startIdx = clamp(Number(sp.get('s') || 0), 0, 2);
   const endIdx = clamp(Number(sp.get('e') || 0), 0, 2);
   const pickedIdx = clamp(Number(sp.get('p') ?? -1), -1, 2);
   const moves = (sp.get('m') || '01,12,02').split(',').map((m) => [clamp(Number(m[0]), 0, 2), clamp(Number(m[1]), 0, 2)]).slice(0, 3);
-  const xs = [150, 320, 490];
+  const xs = [156, 330, 504];
 
-  function drawCup(x, y, idxLabel, highlight = null) {
-    const stroke = highlight || '#6b5239';
-    const fill = highlight === '#34d399' ? '#0d2b20' : highlight === '#f43f5e' ? '#3d101b' : '#2a1f15';
+  function drawCup3D(x, y, idxLabel, highlight = null) {
+    const stroke = highlight || '#b45309';
+    const fill = highlight === '#34d399' ? '#0d3b29' : highlight === '#f43f5e' ? '#4c1121' : '#2e2015';
     return `<g transform="translate(${x},${y})">
+      <ellipse cx="0" cy="46" rx="46" ry="9" fill="#000000" opacity="0.45"/>
       <polygon points="-44,40 -30,-40 30,-40 44,40" fill="${fill}" stroke="${stroke}" stroke-width="3" stroke-linejoin="round"/>
-      <rect x="-48" y="36" width="96" height="9" rx="4.5" fill="#4a3623"/>
-      <text x="0" y="10" text-anchor="middle" fill="#fff8eb" font-size="24" font-weight="800" font-family="sans-serif">${idxLabel}</text>
+      <polygon points="-24,-38 -14,-38 -20,38 -34,38" fill="#ffffff" opacity="0.08"/>
+      <rect x="-48" y="36" width="96" height="9" rx="4.5" fill="url(#gGoldDark)"/>
+      <text x="0" y="10" text-anchor="middle" fill="#fff8eb" font-size="25" font-weight="800">${idxLabel}</text>
     </g>`;
   }
 
@@ -589,12 +773,12 @@ function buildCupsFrames(sp) {
     const diff = Number(sp.get('d') || 0);
     const accent = won ? '#34d399' : '#f43f5e';
     const frames = [];
-    for (let f = 0; f < 4; f++) {
-      const lift = f * 20;
-      const cupsSvg = [0, 1, 2].map((i) => drawCup(xs[i], 160 - lift, i + 1, i === endIdx ? '#34d399' : (i === pickedIdx ? '#f43f5e' : null))).join('');
+    for (let f = 0; f < 5; f++) {
+      const lift = f * 18;
+      const cupsSvg = [0, 1, 2].map((i) => drawCup3D(xs[i], 162 - lift, i + 1, i === endIdx ? '#34d399' : (i === pickedIdx ? '#f43f5e' : null))).join('');
       frames.push({
-        delay: f === 3 ? 6000 : 140,
-        svg: darkFrame(W, H, 'SHELL GAME', accent, `${iconCheese(xs[endIdx], 182, 0.95)}${cupsSvg}<text x="${W / 2}" y="248" text-anchor="middle" fill="${accent}" font-size="20" font-weight="800" font-family="sans-serif">${won ? `FOUND IT  +${num(diff)} CHEESE CHIPS` : `UNDER CUP ${endIdx + 1}  -${num(Math.abs(diff))} CHEESE CHIPS`}</text>`),
+        delay: f === 4 ? 6000 : 115,
+        svg: foilDarkFrame(W, H, 'SHELL GAME', accent, `${cheese3D(xs[endIdx], 184, 0.92)}${cupsSvg}<text x="${W / 2}" y="252" text-anchor="middle" fill="${accent}" font-size="21" font-weight="800" data-shadow="1">${won ? `FOUND IT  +${num(diff)} CHEESE CHIPS` : `UNDER CUP ${endIdx + 1}  -${num(Math.abs(diff))} CHEESE CHIPS`}</text>`, f, 5),
       });
     }
     return { frames, W, H, repeat: -1 };
@@ -602,69 +786,75 @@ function buildCupsFrames(sp) {
 
   const frames = [
     {
-      delay: 600,
-      svg: darkFrame(W, H, 'SHELL GAME  -  WATCH CLOSELY', '#ffb703', `${iconCheese(xs[startIdx], 180, 0.95)}${[0, 1, 2].map((s) => drawCup(xs[s], s === startIdx ? 104 : 160, '')).join('')}<text x="${W / 2}" y="248" text-anchor="middle" fill="#ffe066" font-size="18" font-weight="800" font-family="sans-serif">CHEESE CHIP STARTS UNDER CUP ${startIdx + 1}</text>`),
+      delay: 650,
+      svg: foilDarkFrame(W, H, 'SHELL GAME  |  WATCH CLOSELY', '#ffb703', `${cheese3D(xs[startIdx], 182, 0.92)}${[0, 1, 2].map((s) => drawCup3D(xs[s], s === startIdx ? 104 : 162, '')).join('')}<text x="${W / 2}" y="252" text-anchor="middle" fill="#ffe066" font-size="18" font-weight="800">CHEESE STARTS UNDER CUP ${startIdx + 1}</text>`, 0, 10),
     },
     {
-      delay: 260,
-      svg: darkFrame(W, H, 'SHELL GAME  -  SHUFFLING', '#c084fc', `${[0, 1, 2].map((s) => drawCup(xs[s], 160, '')).join('')}<text x="${W / 2}" y="248" text-anchor="middle" fill="#bfa98e" font-size="16" font-weight="700" font-family="sans-serif">SHUFFLING...</text>`),
+      delay: 220,
+      svg: foilDarkFrame(W, H, 'SHELL GAME  |  SHUFFLING', '#c084fc', `${[0, 1, 2].map((s) => drawCup3D(xs[s], 162, '')).join('')}<text x="${W / 2}" y="252" text-anchor="middle" fill="#c8b39a" font-size="17" font-weight="700">SHUFFLING...</text>`, 1, 10),
     },
   ];
+  let fi = 2;
   for (const [a, b] of moves) {
     for (const t of [0.35, 0.7, 1.0]) {
       const cupsSvg = [0, 1, 2].map((slot) => {
-        let cx = xs[slot], cy = 160;
-        if (slot === a) { cx = xs[a] + (xs[b] - xs[a]) * t; cy = 160 - Math.sin(t * Math.PI) * 32; }
-        else if (slot === b) { cx = xs[b] + (xs[a] - xs[b]) * t; cy = 160 + Math.sin(t * Math.PI) * 26; }
-        return drawCup(cx, cy, '');
+        let cx = xs[slot], cy = 162;
+        if (slot === a) { cx = xs[a] + (xs[b] - xs[a]) * t; cy = 162 - Math.sin(t * Math.PI) * 34; }
+        else if (slot === b) { cx = xs[b] + (xs[a] - xs[b]) * t; cy = 162 + Math.sin(t * Math.PI) * 28; }
+        return drawCup3D(cx, cy, '');
       }).join('');
       frames.push({
-        delay: 145,
-        svg: darkFrame(W, H, 'SHELL GAME  -  SHUFFLING', '#c084fc', `${cupsSvg}<text x="${W / 2}" y="248" text-anchor="middle" fill="#bfa98e" font-size="16" font-weight="700" font-family="sans-serif">KEEP YOUR EYES ON IT...</text>`),
+        delay: 120,
+        svg: foilDarkFrame(W, H, 'SHELL GAME  |  SHUFFLING', '#c084fc', `${cupsSvg}<text x="${W / 2}" y="252" text-anchor="middle" fill="#c8b39a" font-size="16" font-weight="700">KEEP YOUR EYES ON IT...</text>`, fi++, 12),
       });
     }
   }
   frames.push({
     delay: 6000,
-    svg: darkFrame(W, H, 'SHELL GAME  -  PICK A CUP', '#ffb703', `${[0, 1, 2].map((s) => drawCup(xs[s], 160, s + 1, '#ffb703')).join('')}<text x="${W / 2}" y="248" text-anchor="middle" fill="#ffe066" font-size="18" font-weight="800" font-family="sans-serif">WHERE DID THE CHIP LAND? TAP BELOW</text>`),
+    svg: foilDarkFrame(W, H, 'SHELL GAME  |  PICK A CUP', '#ffb703', `${[0, 1, 2].map((s) => drawCup3D(xs[s], 162, s + 1, '#ffb703')).join('')}<text x="${W / 2}" y="252" text-anchor="middle" fill="#ffe066" font-size="18" font-weight="800">WHERE DID THE CHEESE LAND? TAP BELOW</text>`, 11, 12),
   });
   return { frames, W, H, repeat: -1 };
 }
 
+// ===== 7. 3D VAULT HEIST / CRIME / ROB =====
 function buildHeistFrames(sp) {
-  const W = 640, H = 270;
+  const W = 660, H = 276;
   const kind = (sp.get('k') || 'crime').toUpperCase();
   const won = sp.get('w') === '1';
   const diff = Number(sp.get('d') || 0);
   const sub = sp.get('sub') || '';
   const frames = [];
-  for (let f = 0; f < 6; f++) {
-    const done = f === 5;
-    const rot = f * 60;
-    const sweepX = 40 + (f / 5) * 560;
+  for (let f = 0; f < 8; f++) {
+    const done = f === 7;
+    const rot = f * 48;
+    const sweepX = 40 + (f / 7) * 580;
     const accent = done ? (won ? '#34d399' : '#f43f5e') : '#c084fc';
-    const title = done ? (won ? `CLEAN HIT  +${num(diff)} CHEESE CHIPS` : `BUSTED  -${num(Math.abs(diff))} CHEESE CHIPS`) : 'BYPASSING SECURITY...';
+    const title = done ? (won ? `CLEAN HIT  +${num(diff)} CHEESE CHIPS` : `BUSTED  -${num(Math.abs(diff))} CHEESE CHIPS`) : 'CRACKING VAULT LOCK...';
     frames.push({
-      delay: done ? 6000 : 140,
-      svg: darkFrame(W, H, kind, accent, `
-        <g transform="translate(124,142)">
-          <circle r="54" fill="#120c08" stroke="${accent}" stroke-width="3.5"/>
-          <circle r="38" fill="none" stroke="#4a3623" stroke-width="2" stroke-dasharray="7 5"/>
-          <g transform="rotate(${rot})"><line x1="0" y1="-46" x2="0" y2="46" stroke="${accent}" stroke-width="3.5"/><line x1="-46" y1="0" x2="46" y2="0" stroke="${accent}" stroke-width="3.5"/></g>
-          <circle r="12" fill="${accent}"/>
+      delay: done ? 6000 : 110,
+      svg: foilDarkFrame(W, H, kind, accent, `
+        <g transform="translate(128,144)">
+          <circle r="60" fill="#1b1510" stroke="url(#gGold)" stroke-width="3.5"/>
+          <circle r="48" fill="#0f0b08" stroke="${accent}" stroke-width="2.5"/>
+          <circle r="36" fill="none" stroke="#57402a" stroke-width="2" stroke-dasharray="6 6"/>
+          <g transform="rotate(${rot})">
+            <line x1="0" y1="-40" x2="0" y2="40" stroke="url(#gGold)" stroke-width="5" stroke-linecap="round"/>
+            <line x1="-40" y1="0" x2="40" y2="0" stroke="url(#gGold)" stroke-width="5" stroke-linecap="round"/>
+          </g>
+          <circle r="13" fill="${accent}" stroke="#fff8eb" stroke-width="2"/>
         </g>
-        ${!done ? `<line x1="${sweepX}" y1="48" x2="${sweepX}" y2="232" stroke="#f43f5e" stroke-width="2.5" opacity="0.6"/>` : ''}
-        <text x="216" y="118" fill="#bfa98e" font-size="14" font-weight="700" font-family="sans-serif">${done ? (won ? 'STATUS: CLEAR' : 'STATUS: ALARM TRIPPED') : 'CRACKING LOCK TUMBLERS'}</text>
-        <text x="216" y="160" fill="${done ? accent : '#fff8eb'}" font-size="24" font-weight="800" font-family="sans-serif">${esc(title)}</text>
-        <text x="216" y="196" fill="#bfa98e" font-size="15" font-family="sans-serif">${esc(sub.slice(0, 46))}</text>
-      `),
+        ${!done ? `<line x1="${sweepX}" y1="48" x2="${sweepX}" y2="236" stroke="#f43f5e" stroke-width="2.5" opacity="0.65"/>` : ''}
+        <text x="224" y="116" fill="#c8b39a" font-size="13.5" font-weight="700">${done ? (won ? 'STATUS: CLEAN ESCAPE' : 'STATUS: ALARM TRIPPED') : 'BYPASSING LASER GRID'}</text>
+        <text x="224" y="160" fill="${done ? accent : '#fff8eb'}" font-size="25" font-weight="800" data-shadow="1">${esc(title)}</text>
+        <text x="224" y="198" fill="#c8b39a" font-size="15.5" font-weight="600">${esc(sub.slice(0, 46))}</text>
+      `, f, 8),
     });
   }
   return { frames, W, H, repeat: -1 };
 }
 
 function buildBlackjackSvg(sp) {
-  const W = 640, H = 330;
+  const W = 660, H = 338;
   const pCards = (sp.get('p') || 'AS,9H').split(',').filter(Boolean);
   const dCards = (sp.get('d') || 'KH,??').split(',').filter(Boolean);
   const pVal = sp.get('pv') || '?';
@@ -673,133 +863,151 @@ function buildBlackjackSvg(sp) {
   const bet = Number(sp.get('b') || 100);
   const accent = st === 'win' || st === 'bj' ? '#34d399' : st === 'lose' || st === 'bust' ? '#f43f5e' : st === 'push' ? '#ffb703' : '#c084fc';
   const banner = st === 'bj' ? `BLACKJACK  +${num(Math.floor(bet * 1.5))}` : st === 'win' ? `YOU WIN  +${num(bet)}` : st === 'push' ? 'PUSH  (REFUNDED)' : st === 'bust' ? `BUST  -${num(bet)}` : st === 'lose' ? `DEALER WINS  -${num(bet)}` : `BET ${num(bet)} CHEESE CHIPS`;
-  return darkFrame(W, H, 'ALLEY 21  -  BLACKJACK', accent, `
-    <text x="30" y="68" fill="#bfa98e" font-size="13" font-weight="800" font-family="sans-serif">DEALER (${esc(dVal)})</text>
-    ${dCards.slice(0, 6).map((c, i) => drawPlayingCard(30 + i * 84, 78, c)).join('')}
-    <text x="30" y="206" fill="#bfa98e" font-size="13" font-weight="800" font-family="sans-serif">YOU (${esc(pVal)})</text>
-    ${pCards.slice(0, 6).map((c, i) => drawPlayingCard(30 + i * 84, 214, c)).join('')}
-    <rect x="378" y="16" width="236" height="30" rx="8" fill="#120c08" stroke="${accent}" stroke-width="1.8"/>
-    <text x="496" y="36" text-anchor="middle" fill="${accent}" font-size="12" font-weight="800" font-family="sans-serif">${esc(banner)}</text>
-  `);
+  return foilDarkFrame(W, H, 'ALLEY 21  |  BLACKJACK', accent, `
+    <text x="30" y="70" fill="#c8b39a" font-size="13" font-weight="800">DEALER (${esc(dVal)})</text>
+    ${dCards.slice(0, 6).map((c, i) => playingCard3D(30 + i * 86, 80, c)).join('')}
+    <text x="30" y="210" fill="#c8b39a" font-size="13" font-weight="800">YOU (${esc(pVal)})</text>
+    ${pCards.slice(0, 6).map((c, i) => playingCard3D(30 + i * 86, 218, c)).join('')}
+    <rect x="386" y="18" width="246" height="30" rx="10" fill="#17110b" stroke="${accent}" stroke-width="1.8"/>
+    <text x="509" y="38" text-anchor="middle" fill="${accent}" font-size="12.5" font-weight="800">${esc(banner)}</text>
+  `, 2, 8);
 }
 
-// ===== POSITIVE / BRIGHT /EARN GAMES (Warm Creamy Cheddar Theme!) =====
+// ===== 8. BRIGHT /EARN GAMES (Warm Golden Foil + 3D Mouse & Cheese!) =====
 function buildDailyFrames(sp) {
-  const W = 640, H = 266;
+  const W = 660, H = 274;
   const streak = clamp(Number(sp.get('s') || 1), 1, 7);
   const pay = Number(sp.get('p') || 150);
   const frames = [];
-  for (let f = 0; f < 6; f++) {
-    const done = f === 5;
-    const lit = Math.min(streak, Math.ceil(((f + 1) / 5) * streak));
+  for (let f = 0; f < 8; f++) {
+    const done = f === 7;
+    const lit = Math.min(streak, Math.ceil(((f + 1) / 7) * streak));
     const boxes = [1, 2, 3, 4, 5, 6, 7].map((day, idx) => {
-      const bx = 30 + idx * 84;
+      const bx = 30 + idx * 86;
       const isLit = day <= lit, isToday = day === streak && done;
-      const fill = isToday ? '#ffb703' : isLit ? '#fffdf8' : '#f3e3c3';
-      const stroke = isToday ? '#92400e' : isLit ? '#f59e0b' : '#dfc79b';
-      const fg = isToday ? '#1c1205' : isLit ? '#92400e' : '#a88c65';
-      return `<rect x="${bx}" y="72" width="74" height="86" rx="13" fill="${fill}" stroke="${stroke}" stroke-width="${isToday ? 3 : 2}"/>
-        <text x="${bx + 37}" y="102" text-anchor="middle" fill="${fg}" font-size="12" font-weight="800" font-family="sans-serif">DAY</text>
-        <text x="${bx + 37}" y="138" text-anchor="middle" fill="${fg}" font-size="28" font-weight="800" font-family="sans-serif">${day}</text>`;
+      const fill = isToday ? 'url(#gGold)' : isLit ? '#fffcf5' : '#efdcb6';
+      const stroke = isToday ? '#78350f' : isLit ? '#d97706' : '#c9a66b';
+      const fg = isToday ? '#1c1004' : isLit ? '#78350f' : '#8a6b43';
+      return `<rect x="${bx}" y="72" width="76" height="88" rx="14" fill="${fill}" stroke="${stroke}" stroke-width="${isToday ? 3 : 1.8}"/>
+        <text x="${bx + 38}" y="102" text-anchor="middle" fill="${fg}" font-size="12" font-weight="800">DAY</text>
+        <text x="${bx + 38}" y="138" text-anchor="middle" fill="${fg}" font-size="28" font-weight="800">${day}</text>`;
     }).join('');
     frames.push({
-      delay: done ? 6000 : 125,
-      svg: brightFrame(W, H, `DAILY STREAK  ${streak}/7`, '#f59e0b', `${boxes}<text x="30" y="216" fill="#241608" font-size="26" font-weight="800" font-family="sans-serif">${done ? `+${num(pay)} CHEESE CHIPS CLAIMED` : 'CHECKING STREAK...'}</text>`),
+      delay: done ? 6000 : 105,
+      svg: foilBrightFrame(W, H, `DAILY STREAK  ${streak}/7`, '#d97706', `${boxes}<text x="30" y="218" fill="#1f1307" font-size="26" font-weight="800">${done ? `+${num(pay)} CHEESE CHIPS CLAIMED!` : 'CHECKING DAILY STREAK...'}</text>`, f, 8),
     });
   }
   return { frames, W, H, repeat: -1 };
 }
 
 function buildWorkFrames(sp) {
-  const W = 640, H = 266;
+  const W = 660, H = 270;
   const pay = Number(sp.get('p') || 160);
   const sub = sp.get('sub') || 'shift finished';
   const frames = [];
-  for (let f = 0; f < 6; f++) {
-    const done = f === 5;
-    const pct = Math.round(((f + 1) / 6) * 100);
-    const wheels = [0, 1, 2].map((i) => iconCheese(((80 + i * 185 + f * 58) % 560) + 40, 108, 0.9)).join('');
+  for (let f = 0; f < 8; f++) {
+    const done = f === 7;
+    const pct = (f + 1) / 8;
     frames.push({
-      delay: done ? 6000 : 125,
-      svg: brightFrame(W, H, 'BURROW SHIFT', '#16a34a', `
-        <rect x="30" y="138" width="580" height="16" rx="8" fill="#ebd6ad"/>
-        <rect x="30" y="138" width="${Math.round(580 * (pct / 100))}" height="16" rx="8" fill="#16a34a"/>
-        ${wheels}
-        <text x="30" y="200" fill="#241608" font-size="28" font-weight="800" font-family="sans-serif">${done ? `+${num(pay)} CHEESE CHIPS PAID` : `SHIFT ${pct}%`}</text>
-        <text x="30" y="230" fill="#785630" font-size="15" font-weight="700" font-family="sans-serif">${esc(sub.slice(0, 56))}</text>
-      `),
+      delay: done ? 6000 : 105,
+      svg: foilBrightFrame(W, H, 'BURROW SHIFT', '#15803d', `
+        ${mouseProgressBar(34, 110, 534, pct, f)}
+        <text x="34" y="198" fill="#1f1307" font-size="28" font-weight="800">${done ? `+${num(pay)} CHEESE CHIPS PAID` : `SHIFT ${Math.round(pct * 100)}%`}</text>
+        <text x="34" y="230" fill="#5e4120" font-size="15.5" font-weight="700">${esc(sub.slice(0, 56))}</text>
+      `, f, 8),
     });
   }
   return { frames, W, H, repeat: -1 };
 }
 
 function buildForageFrames(sp) {
-  const W = 640, H = 266;
+  const W = 660, H = 270;
   const tier = (sp.get('t') || 'common').toLowerCase();
   const pay = Number(sp.get('p') || 120);
-  const accent = tier === 'legend' ? '#d97706' : tier === 'rare' ? '#0284c7' : '#16a34a';
-  const label = tier === 'legend' ? 'GOLDEN CHEDDAR' : tier === 'rare' ? 'AGED GOUDA' : 'FRESH CRUMBS';
+  const accent = tier === 'legend' ? '#d97706' : tier === 'rare' ? '#0284c7' : '#15803d';
+  const label = tier === 'legend' ? 'GOLDEN CHEDDAR!' : tier === 'rare' ? 'AGED GOUDA' : 'FRESH CRUMBS';
   const frames = [];
-  for (let f = 0; f < 6; f++) {
-    const done = f === 5;
+  for (let f = 0; f < 8; f++) {
+    const done = f === 7;
     frames.push({
-      delay: done ? 6000 : 125,
-      svg: brightFrame(W, H, 'BURROW FORAGE', accent, `
-        <circle cx="136" cy="144" r="64" fill="#fffdf8" stroke="${accent}" stroke-width="3"/>
-        ${!done ? `<circle cx="136" cy="144" r="${16 + f * 9}" fill="none" stroke="${accent}" stroke-width="3" opacity="${(1 - f / 6).toFixed(2)}"/>` : iconCheese(136, 146, tier === 'legend' ? 1.4 : 1.15, tier === 'rare' ? '#38bdf8' : '#ffb703', '#92400e')}
-        <text x="234" y="114" fill="#785630" font-size="14" font-weight="800" font-family="sans-serif">${done ? 'FOUND IN THE FLOORBOARDS' : 'SEARCHING FLOORBOARDS...'}</text>
-        <text x="234" y="156" fill="${done ? accent : '#241608'}" font-size="32" font-weight="800" font-family="sans-serif">${done ? label : '...'}</text>
-        <text x="234" y="196" fill="#241608" font-size="22" font-weight="800" font-family="sans-serif">${done ? `+${num(pay)} CHEESE CHIPS` : ''}</text>
-      `),
+      delay: done ? 6000 : 105,
+      svg: foilBrightFrame(W, H, 'BURROW FORAGE', accent, `
+        <circle cx="136" cy="144" r="64" fill="#fffcf5" stroke="${accent}" stroke-width="3"/>
+        ${!done ? `<circle cx="136" cy="144" r="${14 + f * 7}" fill="none" stroke="${accent}" stroke-width="3" opacity="${(1 - f / 8).toFixed(2)}"/>${mouse3D(136, 146, 1.15, true)}` : cheese3D(136, 146, tier === 'legend' ? 1.45 : 1.2)}
+        <text x="236" y="114" fill="#5e4120" font-size="14" font-weight="800">${done ? 'FOUND UNDER THE FLOORBOARDS' : 'SNIFFING THE FLOORBOARDS...'}</text>
+        <text x="236" y="158" fill="${done ? accent : '#1f1307'}" font-size="34" font-weight="800">${done ? label : '...'}</text>
+        <text x="236" y="198" fill="#1f1307" font-size="22" font-weight="800">${done ? `+${num(pay)} CHEESE CHIPS` : ''}</text>
+      `, f, 8),
     });
   }
   return { frames, W, H, repeat: -1 };
 }
 
+function buildKazooFrames(sp) {
+  const W = 660, H = 220;
+  const msg = (sp.get('m') || 'BWAAAAAP!').slice(0, 44);
+  const sub = (sp.get('s') || 'startled rats dropped cheese chips!').slice(0, 52);
+  const frames = [];
+  for (let f = 0; f < 8; f++) {
+    const shake = f % 2 === 0 ? -4 : 4;
+    const ring = 24 + (f % 4) * 14;
+    frames.push({
+      delay: 110,
+      svg: foilDarkFrame(W, H, 'GOLDEN RAT KAZOO', '#ffb703', `
+        <circle cx="106" cy="118" r="${ring}" fill="none" stroke="#ffe066" stroke-width="3" opacity="${(1 - (f % 4) * 0.25).toFixed(2)}"/>
+        <g transform="translate(${shake},0)">${mouse3D(102, 120, 1.35, true)}</g>
+        <text x="192" y="106" fill="#ffe066" font-size="28" font-weight="800" data-shadow="1">${esc(msg)}</text>
+        <text x="192" y="146" fill="#fff8eb" font-size="16" font-weight="700">${esc(sub)}</text>
+      `, f, 8),
+    });
+  }
+  return { frames, W, H, repeat: 0 };
+}
+
 function buildVaultSvg(sp) {
-  const W = 640, H = 250;
+  const W = 660, H = 256;
   const isDep = sp.get('a') !== 'withdraw';
   const amt = Number(sp.get('amt') || 0);
   const toV = Number(sp.get('to') || 0);
   const cap = Math.max(1, Number(sp.get('cap') || 2500));
-  const accent = isDep ? '#16a34a' : '#0284c7';
-  const barW = Math.round(370 * clamp(toV / cap, 0, 1));
-  return brightFrame(W, H, isDep ? 'VAULT DEPOSIT' : 'VAULT WITHDRAW', accent, `
-    <g transform="translate(116,136)">
-      <circle r="52" fill="#fffdf8" stroke="${accent}" stroke-width="3.5"/>
-      <line x1="-28" y1="0" x2="28" y2="0" stroke="${accent}" stroke-width="5" stroke-linecap="round"/>
-      <line x1="0" y1="-28" x2="0" y2="28" stroke="${accent}" stroke-width="5" stroke-linecap="round"/>
+  const accent = isDep ? '#15803d' : '#0284c7';
+  const barW = Math.round(380 * clamp(toV / cap, 0, 1));
+  return foilBrightFrame(W, H, isDep ? 'VAULT DEPOSIT' : 'VAULT WITHDRAW', accent, `
+    <g transform="translate(116,138)">
+      <circle r="54" fill="#23160a" stroke="url(#gGold)" stroke-width="3.5"/>
+      <circle r="40" fill="#171009" stroke="${accent}" stroke-width="2.5"/>
+      <line x1="-26" y1="0" x2="26" y2="0" stroke="url(#gGold)" stroke-width="5" stroke-linecap="round"/>
+      <line x1="0" y1="-26" x2="0" y2="26" stroke="url(#gGold)" stroke-width="5" stroke-linecap="round"/>
       <circle r="11" fill="${accent}"/>
     </g>
-    <text x="204" y="98" fill="#785630" font-size="13" font-weight="800" font-family="sans-serif">${isDep ? 'STASHED SAFELY IN VAULT' : 'MOVED BACK TO WALLET'}</text>
-    <text x="204" y="140" fill="${accent}" font-size="28" font-weight="800" font-family="sans-serif">+${num(amt)} CHEESE CHIPS</text>
-    <rect x="204" y="160" width="370" height="16" rx="8" fill="#ebd6ad"/>
-    <rect x="204" y="160" width="${barW}" height="16" rx="8" fill="${accent}"/>
-    <text x="204" y="204" fill="#241608" font-size="15" font-weight="800" font-family="sans-serif">VAULT NOW: ${num(toV)} / ${num(cap)}</text>
-  `);
+    <text x="206" y="98" fill="#5e4120" font-size="13.5" font-weight="800">${isDep ? 'LOCKED SAFELY IN VAULT' : 'MOVED BACK TO WALLET'}</text>
+    <text x="206" y="142" fill="${accent}" font-size="30" font-weight="800">+${num(amt)} CHEESE CHIPS</text>
+    <rect x="206" y="162" width="380" height="16" rx="8" fill="#dfc79b"/>
+    <rect x="206" y="162" width="${barW}" height="16" rx="8" fill="${accent}"/>
+    <text x="206" y="206" fill="#1f1307" font-size="15.5" font-weight="800">VAULT NOW: ${num(toV)} / ${num(cap)}</text>
+  `, 2, 8);
 }
 
 function buildRodentFallbackSvg(sp) {
-  const W = 640, H = 290;
+  const W = 660, H = 290;
   const name = sp.get('name') || 'Wild Rat';
   const tier = (sp.get('tier') || 'common').toLowerCase();
   const cap = sp.get('cap') || 'spotted in the burrow';
   const accent = TIER_COLORS[tier] || '#ffb703';
-  const body = `
-    <circle cx="144" cy="154" r="76" fill="#fffdf8" stroke="${accent}" stroke-width="4"/>
-    ${iconRat(144, 156, 2.2)}
-    <rect x="254" y="72" width="${tier.length * 11 + 28}" height="28" rx="14" fill="${accent}"/>
-    <text x="${254 + (tier.length * 11 + 28) / 2}" y="91" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="800" font-family="sans-serif">${esc(tier.toUpperCase())}</text>
-    <text x="254" y="146" fill="#241608" font-size="32" font-weight="800" font-family="sans-serif">${esc(name.slice(0, 20))}</text>
-    <text x="254" y="182" fill="#785630" font-size="15" font-weight="700" font-family="sans-serif">${esc(cap.slice(0, 42))}</text>
-    <text x="254" y="226" fill="${accent}" font-size="15" font-weight="800" font-family="sans-serif">TAP THE REAL GRAB BUTTON BELOW</text>
-  `;
-  return brightFrame(W, H, 'WILD RODENT ENCOUNTER', accent, body);
+  return foilBrightFrame(W, H, 'WILD RODENT ENCOUNTER', accent, `
+    <circle cx="144" cy="154" r="76" fill="#fffcf5" stroke="${accent}" stroke-width="4"/>
+    ${mouse3D(144, 156, 2.1, true)}
+    <rect x="254" y="72" width="${tier.length * 11 + 30}" height="28" rx="14" fill="${accent}"/>
+    <text x="${254 + (tier.length * 11 + 30) / 2}" y="91" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="800">${esc(tier.toUpperCase())}</text>
+    <text x="254" y="148" fill="#1f1307" font-size="32" font-weight="800">${esc(name.slice(0, 20))}</text>
+    <text x="254" y="184" fill="#5e4120" font-size="15" font-weight="700">${esc(cap.slice(0, 42))}</text>
+    <text x="254" y="226" fill="${accent}" font-size="15" font-weight="800">TAP THE REAL GRAB BUTTON BELOW</text>
+  `, 2, 8);
 }
 
-// ===== LIVE ANIMATED CHEESE MARKET (680x420) =====
+// ===== 9. LIVE ANIMATED CHEESE MARKET (8 smooth foil frames!) =====
 function buildMarketGifFrames(biasMap) {
-  const W = 680, H = 420;
+  const W = 700, H = 432;
   const hr = Math.floor(Date.now() / 3600000);
   const minsLeft = 60 - Math.floor((Date.now() % 3600000) / 60000);
   const series = STOCKS.map((s) => {
@@ -811,43 +1019,45 @@ function buildMarketGifFrames(biasMap) {
   });
 
   const frames = [];
-  for (let f = 0; f < 4; f++) {
-    const pulseR = f === 0 ? 5 : f === 1 ? 7.5 : f === 2 ? 9.5 : 6;
+  for (let f = 0; f < 8; f++) {
+    const pulseR = 5 + Math.sin((f / 8) * Math.PI * 2) * 4;
     const cards = series.map((s, idx) => {
-      const x = 24 + (idx % 2) * 322, y = 74 + Math.floor(idx / 2) * 156;
+      const x = 26 + (idx % 2) * 330, y = 74 + Math.floor(idx / 2) * 160;
       const span = Math.max(1, s.maxP - s.minP);
       const pctCol = s.pct >= 0 ? '#34d399' : '#fb7185';
       const pctBg = s.pct >= 0 ? '#0d2b20' : '#3d101b';
-      const coords = s.hist.map((p, i) => [x + 16 + (i / 11) * 276, y + 128 - ((p - s.minP) / span) * 58]);
+      const coords = s.hist.map((p, i) => [x + 16 + (i / 11) * 284, y + 132 - ((p - s.minP) / span) * 60]);
       const ptsStr = coords.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' ');
+      const areaStr = `${coords[0][0].toFixed(1)},${y + 136} ${ptsStr} ${coords[coords.length - 1][0].toFixed(1)},${y + 136}`;
       const [lastX, lastY] = coords[coords.length - 1];
       return `
-        <rect x="${x}" y="${y}" width="308" height="142" rx="14" fill="#201811" stroke="#ffb703" stroke-opacity="0.32" stroke-width="1.5"/>
-        <line x1="${x + 16}" y1="${y + 78}" x2="${x + 292}" y2="${y + 78}" stroke="#33261a" stroke-dasharray="4 4"/>
-        <line x1="${x + 16}" y1="${y + 106}" x2="${x + 292}" y2="${y + 106}" stroke="#33261a" stroke-dasharray="4 4"/>
-        <text x="${x + 16}" y="${y + 28}" fill="#fff8eb" font-size="16" font-weight="800" font-family="sans-serif">${esc(s.name)}</text>
-        <text x="${x + 16}" y="${y + 54}" fill="${s.color}" font-size="22" font-weight="800" font-family="sans-serif">${num(s.cur)} CC</text>
-        <rect x="${x + 230}" y="${y + 13}" width="62" height="24" rx="8" fill="${pctBg}"/>
-        <text x="${x + 261}" y="${y + 30}" text-anchor="middle" fill="${pctCol}" font-size="13" font-weight="800" font-family="sans-serif">${s.pct >= 0 ? '+' : ''}${s.pct}%</text>
-        <text x="${x + 292}" y="${y + 54}" text-anchor="end" fill="#bfa98e" font-size="11" font-family="sans-serif">RANGE ${s.minP}-${s.maxP}</text>
+        <rect x="${x}" y="${y}" width="316" height="146" rx="15" fill="#17110b" stroke="url(#gGold)" stroke-opacity="0.34" stroke-width="1.4"/>
+        <line x1="${x + 16}" y1="${y + 82}" x2="${x + 300}" y2="${y + 82}" stroke="#33261a" stroke-dasharray="4 4"/>
+        <line x1="${x + 16}" y1="${y + 110}" x2="${x + 300}" y2="${y + 110}" stroke="#33261a" stroke-dasharray="4 4"/>
+        <text x="${x + 16}" y="${y + 29}" fill="#fff8eb" font-size="16" font-weight="800">${esc(s.name)}</text>
+        <text x="${x + 16}" y="${y + 56}" fill="${s.color}" font-size="23" font-weight="800">${num(s.cur)} CC</text>
+        <rect x="${x + 236}" y="${y + 13}" width="64" height="24" rx="9" fill="${pctBg}"/>
+        <text x="${x + 268}" y="${y + 30}" text-anchor="middle" fill="${pctCol}" font-size="13" font-weight="800">${s.pct >= 0 ? '+' : ''}${s.pct}%</text>
+        <text x="${x + 300}" y="${y + 55}" text-anchor="end" fill="#c8b39a" font-size="11" font-weight="700">RANGE ${s.minP}-${s.maxP}</text>
+        <polygon points="${areaStr}" fill="${s.color}" opacity="0.12"/>
         <polyline fill="none" stroke="${s.color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${ptsStr}"/>
-        <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="${pulseR}" fill="${s.color}" opacity="${f === 2 ? 0.24 : 0.45}"/>
-        <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4" fill="#fff8eb"/>
+        <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="${pulseR.toFixed(1)}" fill="${s.color}" opacity="0.35"/>
+        <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4.2" fill="#fff8eb"/>
       `;
     }).join('');
     frames.push({
-      delay: 750,
-      svg: darkFrame(W, H, `CHEESE MARKET  |  NEXT TICK ${minsLeft}M`, '#ffb703', `
-        <circle cx="${W - 38}" cy="28" r="6" fill="${f % 2 === 0 ? '#34d399' : '#15803d'}"/>
+      delay: 140,
+      svg: foilDarkFrame(W, H, `CHEESE MARKET  |  NEXT TICK ${minsLeft}M`, '#ffb703', `
+        <circle cx="${W - 38}" cy="31" r="6" fill="${f % 4 < 2 ? '#34d399' : '#15803d'}"/>
         ${cards}
-        <text x="24" y="${H - 14}" fill="#bfa98e" font-size="10.5" font-weight="700" font-family="sans-serif">TRADE WITH /MARKET BUY OR /MARKET SELL</text>
-      `, f),
+        <text x="26" y="${H - 15}" fill="#c8b39a" font-size="11" font-weight="700">TRADE WITH /MARKET BUY OR /MARKET SELL</text>
+      `, f, 8),
     });
   }
   return { frames, W, H, repeat: 0 };
 }
 
-// ===== ANIMATED LEADERBOARD (760px wide, Mike's Fanclub shimmer + Highlighted Selected Member Position!) =====
+// ===== 10. ANIMATED LEADERBOARD (8-frame Foil + 3D Bobbing Crown!) =====
 function buildBoardGifFrames(data) {
   const W = 760;
   const leaders = data.leaders || [];
@@ -856,63 +1066,62 @@ function buildBoardGifFrames(data) {
   const top7 = leaders.slice(0, 7);
   const selectedIdx = targetUid ? leaders.findIndex((r) => String(r.id) === String(targetUid)) : -1;
   const showPinnedFooter = selectedIdx >= 7;
-  const H = 136 + Math.max(1, top7.length) * 54 + (showPinnedFooter ? 74 : 0);
+  const H = 140 + Math.max(1, top7.length) * 56 + (showPinnedFooter ? 74 : 0);
 
   const frames = [];
-  for (let f = 0; f < 4; f++) {
-    const crownBob = f % 2 === 0 ? -2 : 2;
+  for (let f = 0; f < 8; f++) {
+    const crownBob = Math.sin((f / 8) * Math.PI * 2) * 3;
     const rows = top7.map((r, i) => {
-      const y = 78 + i * 54;
+      const y = 78 + i * 56;
       const isSelected = targetUid && String(r.id) === String(targetUid);
-      const rankCol = i === 0 ? '#ffe066' : i === 1 ? '#e2e8f0' : i === 2 ? '#fb923c' : '#bfa98e';
-      const rowFill = isSelected ? '#2e2112' : i === 0 ? '#271c0e' : '#1a130c';
-      const rowStroke = isSelected ? '#38bdf8' : i === 0 ? '#ffb703' : '#3d2d1f';
+      const rankCol = i === 0 ? '#ffe066' : i === 1 ? '#e2e8f0' : i === 2 ? '#fb923c' : '#c8b39a';
+      const rowFill = isSelected ? '#2e2112' : i === 0 ? '#271b0d' : '#17110b';
+      const rowStroke = isSelected ? '#38bdf8' : i === 0 ? 'url(#gGold)' : '#3d2d1f';
       const tags = [];
       if (crown.holder_id && crown.holder_id === r.id) tags.push('CROWN');
-      if (r.total >= 50000) tags.push('BILLIONAIRE');
+      if (r.total >= 50000) tags.push('TYCOON');
       if (r.bounty > 0) tags.push(`BOUNTY ${num(r.bounty)}`);
-      if (isSelected) tags.push('SELECTED');
+      if (isSelected) tags.push('YOU');
       const tagStr = tags.length ? `  [${tags.join(' | ')}]` : '';
       return `
-        <rect x="26" y="${y}" width="${W - 52}" height="46" rx="12" fill="${rowFill}" stroke="${rowStroke}" stroke-width="${isSelected || i === 0 ? 2.2 : 1.3}"/>
-        ${i === 0 ? iconCrown(56, y + 23 + crownBob, 0.55) : `<text x="56" y="${y + 29}" text-anchor="middle" fill="${rankCol}" font-size="16" font-weight="800" font-family="sans-serif">#${i + 1}</text>`}
-        <text x="92" y="${y + 29}" fill="#fff8eb" font-size="15.5" font-weight="800" font-family="sans-serif">${esc(r.name.slice(0, 18))}${esc(tagStr)}</text>
-        <text x="${W - 42}" y="${y + 29}" text-anchor="end" fill="#ffe066" font-size="16" font-weight="800" font-family="sans-serif">${num(r.total)} CHEESE CHIPS</text>
+        <rect x="26" y="${y}" width="${W - 52}" height="48" rx="13" fill="${rowFill}" stroke="${rowStroke}" stroke-width="${isSelected || i === 0 ? 2.2 : 1.3}"/>
+        ${i === 0 ? crown3D(58, y + 24 + crownBob, 0.56) : `<text x="58" y="${y + 30}" text-anchor="middle" fill="${rankCol}" font-size="16" font-weight="800">#${i + 1}</text>`}
+        <text x="96" y="${y + 30}" fill="#fff8eb" font-size="16" font-weight="800">${esc(r.name.slice(0, 18))}${esc(tagStr)}</text>
+        <text x="${W - 42}" y="${y + 30}" text-anchor="end" fill="#ffe066" font-size="16.5" font-weight="800">${num(r.total)} CHEESE CHIPS</text>
       `;
     }).join('');
 
     let pinnedBlock = '';
     if (showPinnedFooter) {
       const sel = leaders[selectedIdx];
-      const py = 78 + top7.length * 54 + 14;
+      const py = 78 + top7.length * 56 + 14;
       pinnedBlock = `
         <line x1="26" y1="${py - 8}" x2="${W - 26}" y2="${py - 8}" stroke="#ffb703" stroke-opacity="0.35" stroke-dasharray="5 5"/>
-        <rect x="26" y="${py}" width="${W - 52}" height="48" rx="12" fill="#2b2013" stroke="#38bdf8" stroke-width="2.2"/>
-        <text x="58" y="${py + 30}" text-anchor="middle" fill="#38bdf8" font-size="16" font-weight="800" font-family="sans-serif">#${selectedIdx + 1}</text>
-        <text x="92" y="${py + 30}" fill="#fff8eb" font-size="15.5" font-weight="800" font-family="sans-serif">${esc(sel.name.slice(0, 18))}  [POSITION #${selectedIdx + 1} OF ${leaders.length}]</text>
-        <text x="${W - 42}" y="${py + 30}" text-anchor="end" fill="#ffe066" font-size="16" font-weight="800" font-family="sans-serif">${num(sel.total)} CHEESE CHIPS</text>
+        <rect x="26" y="${py}" width="${W - 52}" height="48" rx="13" fill="#2b2013" stroke="#38bdf8" stroke-width="2.2"/>
+        <text x="58" y="${py + 30}" text-anchor="middle" fill="#38bdf8" font-size="16" font-weight="800">#${selectedIdx + 1}</text>
+        <text x="96" y="${py + 30}" fill="#fff8eb" font-size="16" font-weight="800">${esc(sel.name.slice(0, 18))}  [RANK #${selectedIdx + 1} OF ${leaders.length}]</text>
+        <text x="${W - 42}" y="${py + 30}" text-anchor="end" fill="#ffe066" font-size="16.5" font-weight="800">${num(sel.total)} CHEESE CHIPS</text>
       `;
     }
 
     frames.push({
-      delay: 780,
-      svg: darkFrame(W, H, `RICHEST RATS  |  ${leaders.length} RANKED`, '#ffb703', `
-        <text x="${W - 26}" y="32" text-anchor="end" fill="#bfa98e" font-size="12" font-weight="800" font-family="sans-serif">WALLET + VAULT</text>
-        ${rows || '<text x="36" y="128" fill="#bfa98e" font-size="16" font-family="sans-serif">NOBODY HAS CHEESE CHIPS YET</text>'}
+      delay: 145,
+      svg: foilDarkFrame(W, H, `RICHEST RATS  |  ${leaders.length} RANKED`, '#ffb703', `
+        <text x="${W - 58}" y="35" text-anchor="end" fill="#c8b39a" font-size="12" font-weight="800">WALLET + VAULT</text>
+        ${rows || '<text x="36" y="130" fill="#c8b39a" font-size="16" font-weight="700">NOBODY HAS CHEESE CHIPS YET</text>'}
         ${pinnedBlock}
-      `, f),
+      `, f, 8),
     });
   }
   return { frames, W, H, repeat: 0 };
 }
 
-// ===== ANIMATED WALLET CARD (760x430, Bright Creamy Cheddar if Honest/Neutral, Deep Espresso+Violet if Outlaw) =====
+// ===== 11. RATBELLION-FOIL-INSPIRED WALLET CARD (Glowing rounded-square PFP, 3D Top Hat, 3D Mouse Vault Bar!) =====
 function buildWalletGifFrames(data) {
-  const W = 760, H = 430;
+  const W = 760, H = 448;
   const u = data.user;
   const crown = data.crown || {};
   const wallet = Number(u.wallet || 0), vault = Number(u.vault || 0), cap = Math.max(1, Number(u.vault_cap || 2500));
-  const barW = Math.round(660 * clamp(vault / cap, 0, 1));
   const karma = Number(u.karma || 0), bounty = Number(u.bounty || 0);
   const isOutlaw = karma <= -5;
   const isCrown = Boolean(crown.holder_id && u.user_id && crown.holder_id === u.user_id);
@@ -928,23 +1137,24 @@ function buildWalletGifFrames(data) {
     if (q > 0) stockVal += q * getStockPriceAt(s, hr, data.biasMap);
   }
 
-  const cardBg = isOutlaw ? '#201811' : '#fffcf5';
+  const cardBg = isOutlaw ? '#17110b' : '#fffcf5';
   const cardStroke = isOutlaw ? '#573f29' : '#c9a66b';
-  const ink = isOutlaw ? '#fff8eb' : '#1f1307';
-  const muted = isOutlaw ? '#c8b39a' : '#5e4120';
+  const ink = isOutlaw ? '#fff8eb' : '#1a1006';
+  const muted = isOutlaw ? '#c8b39a' : '#5c3d1e';
   const accent = karma >= 5 ? '#15803d' : isOutlaw ? '#c084fc' : '#d97706';
   const karmaStr = karma >= 5 ? `HONEST (${karma})` : isOutlaw ? `OUTLAW (${karma})` : `NEUTRAL (${karma})`;
 
+  // Rounded-square portrait frame inspired by Richard's Rank Card!
   const avatarBlock = data.avatarUri
-    ? `<defs><clipPath id="av"><circle cx="66" cy="88" r="32"/></clipPath></defs>
-       <circle cx="66" cy="88" r="35" fill="${accent}"/>
-       <image href="${data.avatarUri}" xlink:href="${data.avatarUri}" x="34" y="56" width="64" height="64" clip-path="url(#av)" preserveAspectRatio="xMidYMid slice"/>`
-    : `<circle cx="66" cy="88" r="32" fill="${cardBg}" stroke="${accent}" stroke-width="3"/>
-       <text x="66" y="97" text-anchor="middle" fill="${ink}" font-size="26" font-weight="800" font-family="sans-serif">${esc(displayName.charAt(0).toUpperCase())}</text>`;
+    ? `<defs><clipPath id="avSq"><rect x="30" y="60" width="70" height="70" rx="18"/></clipPath></defs>
+       <rect x="27" y="57" width="76" height="76" rx="20" fill="url(#gGold)"/>
+       <image href="${data.avatarUri}" xlink:href="${data.avatarUri}" x="30" y="60" width="70" height="70" clip-path="url(#avSq)" preserveAspectRatio="xMidYMid slice"/>`
+    : `<rect x="28" y="58" width="74" height="74" rx="19" fill="${cardBg}" stroke="url(#gGold)" stroke-width="3"/>
+       <text x="65" y="106" text-anchor="middle" fill="${ink}" font-size="30" font-weight="800">${esc(displayName.charAt(0).toUpperCase())}</text>`;
 
   const badges = [];
-  if (isCrown) badges.push({ text: 'CROWN', bg: '#ffb703', fg: '#1c1205' });
-  if (u.top_hat) badges.push({ text: 'TOP HAT', bg: '#241608', fg: '#ffe066' });
+  if (isCrown) badges.push({ text: 'CROWN', bg: '#ffb703', fg: '#1c1004' });
+  if (u.top_hat) badges.push({ text: 'TOP HAT', bg: '#23160a', fg: '#ffe066' });
   if (isStinky) badges.push({ text: 'STINKY', bg: '#15803d', fg: '#fff8eb' });
   if (u.bypass_cooldowns) badges.push({ text: 'NO CD', bg: '#0284c7', fg: '#ffffff' });
   if (bounty > 0) badges.push({ text: `BOUNTY ${num(bounty)}`, bg: '#e11d48', fg: '#ffffff' });
@@ -952,139 +1162,152 @@ function buildWalletGifFrames(data) {
 
   let bx = W - 26;
   const badgeSvg = badges.slice(0, 4).map((b) => {
-    const bw = b.text.length * 8 + 20;
+    const bw = b.text.length * 8.2 + 22;
     bx -= bw;
-    const out = `<rect x="${bx}" y="64" width="${bw}" height="26" rx="13" fill="${b.bg}" stroke="${b.fg}" stroke-opacity="0.45"/>
-      <text x="${bx + bw / 2}" y="81" text-anchor="middle" fill="${b.fg}" font-size="11" font-weight="800" font-family="sans-serif">${esc(b.text)}</text>`;
+    const out = `<rect x="${bx}" y="68" width="${bw}" height="26" rx="13" fill="${b.bg}" stroke="${b.fg}" stroke-opacity="0.5"/>
+      <text x="${bx + bw / 2}" y="85" text-anchor="middle" fill="${b.fg}" font-size="11" font-weight="800">${esc(b.text)}</text>`;
     bx -= 8;
     return out;
   }).join('');
 
-  const body = `
-    ${avatarBlock}
-    ${u.top_hat ? iconTopHat(66, 48, 0.72) : ''}
-    <text x="114" y="84" fill="${ink}" font-size="26" font-weight="800" font-family="sans-serif">${esc(displayName)}</text>
-    <text x="114" y="108" fill="${accent}" font-size="13.5" font-weight="800" font-family="sans-serif">${esc(karmaStr)}  |  ${u.total_catches || 0} RODENTS CAUGHT</text>
-    ${badgeSvg}
+  const frames = [];
+  for (let f = 0; f < 8; f++) {
+    const body = `
+      ${avatarBlock}
+      ${u.top_hat ? topHat3D(65, 50, 0.76) : ''}
+      <text x="120" y="92" fill="${ink}" font-size="28" font-weight="800">${esc(displayName)}</text>
+      <text x="120" y="118" fill="${accent}" font-size="14" font-weight="800">${esc(karmaStr)}  |  PASS LVL ${u.pass_level || 0}  |  ${u.total_catches || 0} CAUGHT</text>
+      ${badgeSvg}
 
-    <rect x="28" y="138" width="224" height="90" rx="14" fill="${cardBg}" stroke="${cardStroke}" stroke-width="1.5"/>
-    <text x="44" y="162" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">WALLET (CHEESE CHIPS)</text>
-    <text x="44" y="208" fill="${isOutlaw ? '#ffe066' : '#b45309'}" font-size="30" font-weight="800" font-family="sans-serif">${num(wallet)}</text>
+      <rect x="28" y="148" width="224" height="92" rx="15" fill="${cardBg}" stroke="${cardStroke}" stroke-width="1.6"/>
+      <text x="44" y="173" fill="${muted}" font-size="11.5" font-weight="800">WALLET (CHEESE CHIPS)</text>
+      <text x="44" y="218" fill="${isOutlaw ? '#ffe066' : '#b45309'}" font-size="31" font-weight="800">${num(wallet)}</text>
 
-    <rect x="268" y="138" width="224" height="90" rx="14" fill="${cardBg}" stroke="${cardStroke}" stroke-width="1.5"/>
-    <text x="284" y="162" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">VAULT</text>
-    <text x="284" y="208" fill="${ink}" font-size="30" font-weight="800" font-family="sans-serif">${num(vault)}</text>
+      <rect x="268" y="148" width="224" height="92" rx="15" fill="${cardBg}" stroke="${cardStroke}" stroke-width="1.6"/>
+      <text x="284" y="173" fill="${muted}" font-size="11.5" font-weight="800">VAULT STASH</text>
+      <text x="284" y="218" fill="${ink}" font-size="31" font-weight="800">${num(vault)}</text>
 
-    <rect x="508" y="138" width="224" height="90" rx="14" fill="${cardBg}" stroke="${cardStroke}" stroke-width="1.5"/>
-    <text x="524" y="162" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">STOCKS VALUE</text>
-    <text x="524" y="208" fill="${isOutlaw ? '#38bdf8' : '#0284c7'}" font-size="30" font-weight="800" font-family="sans-serif">${num(stockVal)}</text>
+      <rect x="508" y="148" width="224" height="92" rx="15" fill="${cardBg}" stroke="${cardStroke}" stroke-width="1.6"/>
+      <text x="524" y="173" fill="${muted}" font-size="11.5" font-weight="800">STOCKS VALUE</text>
+      <text x="524" y="218" fill="${isOutlaw ? '#38bdf8' : '#0284c7'}" font-size="31" font-weight="800">${num(stockVal)}</text>
 
-    <rect x="28" y="242" width="704" height="66" rx="14" fill="${cardBg}" stroke="${cardStroke}" stroke-width="1.5"/>
-    <text x="44" y="266" fill="${muted}" font-size="12" font-weight="800" font-family="sans-serif">VAULT CAPACITY</text>
-    <text x="714" y="266" text-anchor="end" fill="${ink}" font-size="12.5" font-weight="800" font-family="sans-serif">${num(vault)} / ${num(cap)}</text>
-    <rect x="44" y="280" width="660" height="12" rx="6" fill="${isOutlaw ? '#2e2217' : '#ebd6ad'}"/>
-    <rect x="44" y="280" width="${barW}" height="12" rx="6" fill="${accent}"/>
+      <rect x="28" y="254" width="704" height="76" rx="15" fill="${cardBg}" stroke="${cardStroke}" stroke-width="1.6"/>
+      <text x="44" y="278" fill="${muted}" font-size="12" font-weight="800">VAULT CAPACITY (${Math.round(clamp(vault / cap, 0, 1) * 100)}%)</text>
+      <text x="714" y="278" text-anchor="end" fill="${ink}" font-size="13" font-weight="800">${num(vault)} / ${num(cap)}</text>
+      ${mouseProgressBar(44, 294, 620, vault / cap, f)}
 
-    <rect x="28" y="322" width="704" height="76" rx="14" fill="${cardBg}" stroke="${cardStroke}" stroke-width="1.5"/>
-    <text x="44" y="352" fill="${ink}" font-size="13.5" font-weight="700" font-family="sans-serif">PADLOCKS: ${u.padlocks || 0}  |  CRUMBS: ${u.lucky_crumbs || 0}  |  ALIBIS: ${u.fake_alibis || 0}</text>
-    <text x="714" y="352" text-anchor="end" fill="${muted}" font-size="12.5" font-weight="700" font-family="sans-serif">WORD ${u.word_clean_streak || 0}/10  |  COUNT ${u.count_clean_streak || 0}/15</text>
-    <text x="44" y="382" fill="${isOutlaw ? '#c084fc' : '#7e22ce'}" font-size="12.5" font-weight="700" font-family="sans-serif">BLACK MARKET: ${u.bolt_cutters || 0} CUTTERS  |  ${u.loaded_dice || 0} LOADED DICE  |  ${u.tax_dodges || 0} TAX DODGE</text>
-  `;
-
-  const frames = [0, 1, 2, 3].map((f) => ({
-    delay: 820,
-    svg: isOutlaw
-      ? darkFrame(W, H, 'CHEESE CHIPS CARD', accent, body, f)
-      : brightFrame(W, H, 'CHEESE CHIPS CARD', accent, body, f),
-  }));
+      <rect x="28" y="344" width="704" height="72" rx="15" fill="${cardBg}" stroke="${cardStroke}" stroke-width="1.6"/>
+      <text x="44" y="372" fill="${ink}" font-size="13.5" font-weight="700">PADLOCKS: ${u.padlocks || 0}  |  DECOYS: ${u.decoy_traps || 0}  |  CRUMBS: ${u.lucky_crumbs || 0}  |  ALIBIS: ${u.fake_alibis || 0}</text>
+      <text x="714" y="372" text-anchor="end" fill="${muted}" font-size="12.5" font-weight="700">WORD ${u.word_clean_streak || 0}/10  |  COUNT ${u.count_clean_streak || 0}/15</text>
+      <text x="44" y="400" fill="${isOutlaw ? '#c084fc' : '#7e22ce'}" font-size="13" font-weight="700">ALLEY GEAR: ${u.bolt_cutters || 0} CUTTERS  |  ${u.loaded_dice || 0} LOADED DICE  |  ${u.tax_dodges || 0} TAX DODGE</text>
+    `;
+    frames.push({
+      delay: 140,
+      svg: isOutlaw
+        ? foilDarkFrame(W, H, 'OUTLAW FOIL CARD', accent, body, f, 8)
+        : foilBrightFrame(W, H, 'CHEESE CHIPS CARD', accent, body, f, 8),
+    });
+  }
   return { frames, W, H, repeat: 0 };
 }
 
-// ===== INVENTORY / SHOP BANNER / INTERACTIVE BOARDS (Wide 640px, Bright for Positive, Dark for Shady!) =====
+// ===== 12. HUB BANNERS (ZOO, RAT PASS WITH 3D MOUSE BAR, BADGES, DAILY ANALYSIS, INVENTORY) =====
 function buildInvFrames(sp) {
-  const W = 640, H = 248;
+  const W = 660, H = 258;
   const tab = (sp.get('tab') || 'items').toLowerCase();
   const name = (sp.get('n') || 'member').slice(0, 18);
   const dark = sp.get('dark') === '1';
-  const fwrap = (tag, accent, body, sf) => (dark ? darkFrame(W, H, tag, accent, body, sf) : brightFrame(W, H, tag, accent, body, sf));
-  const ink = dark ? '#fff8eb' : '#1f1307';
-  const muted = dark ? '#c8b39a' : '#5e4120';
-  const boxBg = dark ? '#201811' : '#fffcf5';
+  const fwrap = (tag, accent, body, f) => (dark ? foilDarkFrame(W, H, tag, accent, body, f, 8) : foilBrightFrame(W, H, tag, accent, body, f, 8));
+  const ink = dark ? '#fff8eb' : '#1a1006';
+  const muted = dark ? '#c8b39a' : '#5c3d1e';
+  const boxBg = dark ? '#17110b' : '#fffcf5';
   const boxStroke = dark ? '#523c27' : '#c9a66b';
+
+  if (tab === 'pass') {
+    const lvl = Number(sp.get('lvl') || 0);
+    const xp = Number(sp.get('xp') || 0), maxXp = Math.max(1, Number(sp.get('max') || 250));
+    const uncl = Number(sp.get('uncl') || 0);
+    const title = (sp.get('ttl') || 'Crumb Scavenger').slice(0, 26);
+    const nxt = (sp.get('nxt') || 'Crate + Cheese Chips').slice(0, 34);
+    const pct = clamp(xp / maxXp, 0, 1);
+    const accent = uncl > 0 ? '#ffb703' : '#38bdf8';
+    const frames = [];
+    for (let f = 0; f < 8; f++) {
+      frames.push({
+        delay: 140,
+        svg: foilDarkFrame(W, H, `RAT PASS FOIL  |  LEVEL ${lvl}`, accent, `
+          <rect x="28" y="60" width="604" height="72" rx="14" fill="#17110b" stroke="url(#gGold)" stroke-opacity="0.38" stroke-width="1.4"/>
+          <text x="46" y="84" fill="#c8b39a" font-size="11.5" font-weight="700">PASSIVE SKILL TITLE</text>
+          <text x="46" y="114" fill="#ffe066" font-size="22" font-weight="800">@${esc(title)}</text>
+          <text x="614" y="84" text-anchor="end" fill="#c8b39a" font-size="11.5" font-weight="700">${uncl > 0 ? `${uncl} REWARD READY!` : 'NEXT REWARD'}</text>
+          <text x="614" y="114" text-anchor="end" fill="${uncl > 0 ? '#34d399' : '#fff8eb'}" font-size="15" font-weight="800">${esc(nxt)}</text>
+          <text x="32" y="160" fill="#fff8eb" font-size="13.5" font-weight="800">XP PROGRESS (${Math.round(pct * 100)}%)</text>
+          <text x="628" y="160" text-anchor="end" fill="#ffe066" font-size="14" font-weight="800">${num(xp)} / ${num(maxXp)} XP</text>
+          ${mouseProgressBar(32, 174, 548, pct, f)}
+        `, f, 8),
+      });
+    }
+    return { W, H, repeat: 0, frames };
+  }
 
   if (tab === 'zoo') {
     const disc = Number(sp.get('disc') || 0), tot = Math.max(1, Number(sp.get('tot') || 24));
     const cat = Number(sp.get('cat') || 0), val = Number(sp.get('val') || 0);
     const fast = sp.get('fast') || '-';
-    const barW = Math.round(396 * clamp(disc / tot, 0, 1));
-    const body = `
-      <circle cx="104" cy="136" r="54" fill="${boxBg}" stroke="#0284c7" stroke-width="3"/>
-      ${iconRat(104, 138, 1.65)}
-      <text x="192" y="78" fill="${muted}" font-size="12" font-weight="800" font-family="sans-serif">RODENT DEX PROGRESS</text>
-      <text x="588" y="78" text-anchor="end" fill="#0284c7" font-size="13.5" font-weight="800" font-family="sans-serif">${disc} / ${tot} SPECIES</text>
-      <rect x="192" y="90" width="396" height="14" rx="7" fill="${boxStroke}"/>
-      <rect x="192" y="90" width="${barW}" height="14" rx="7" fill="#0284c7"/>
-      <rect x="192" y="122" width="124" height="80" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
-      <text x="206" y="146" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">CAUGHT</text>
-      <text x="206" y="182" fill="${ink}" font-size="25" font-weight="800" font-family="sans-serif">${num(cat)}</text>
-      <rect x="328" y="122" width="124" height="80" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
-      <text x="342" y="146" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">ZOO VALUE</text>
-      <text x="342" y="182" fill="#d97706" font-size="22" font-weight="800" font-family="sans-serif">${num(val)}</text>
-      <rect x="464" y="122" width="124" height="80" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
-      <text x="478" y="146" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">FASTEST</text>
-      <text x="478" y="182" fill="#15803d" font-size="20" font-weight="800" font-family="sans-serif">${esc(fast)}</text>
-    `;
-    return { W, H, repeat: 0, frames: [0, 1, 2, 3].map((f) => ({ delay: 780, svg: fwrap(`${name}  |  RODENT ZOO`, '#0284c7', body, f) })) };
-  }
-
-  if (tab === 'pass') {
-    const lvl = Number(sp.get('lvl') || 0);
-    const xp = Number(sp.get('xp') || 0), maxXp = Math.max(1, Number(sp.get('max') || 550));
-    const uncl = Number(sp.get('uncl') || 0);
-    const nxt = (sp.get('nxt') || 'Crate + Cheese Chips').slice(0, 34);
-    const accent = uncl > 0 ? '#ffb703' : '#38bdf8';
-    const frames = [0, 1, 2, 3].map((f) => {
-      const bob = f % 2 === 0 ? -2 : 2;
-      const barW = Math.round(396 * clamp(xp / maxXp, 0, 1));
-      return {
-        delay: 780,
-        svg: darkFrame(W, H, `RAT PASS  |  LEVEL ${lvl}`, accent, `
-          <circle cx="102" cy="${134 + bob}" r="52" fill="#24190e" stroke="${accent}" stroke-width="3"/>
-          ${iconCheese(102, 136 + bob, 1.25)}
-          <text x="188" y="84" fill="#ffe066" font-size="24" font-weight="800" font-family="sans-serif">LEVEL ${lvl}${uncl > 0 ? `  (${uncl} READY!)` : ''}</text>
-          <rect x="188" y="102" width="396" height="20" rx="10" fill="#2c2117"/>
-          <rect x="188" y="102" width="${barW}" height="20" rx="10" fill="${accent}"/>
-          <text x="188" y="148" fill="#fff8eb" font-size="16" font-weight="800" font-family="sans-serif">${num(xp)} / ${num(maxXp)} XP</text>
-          <text x="188" y="184" fill="#c8b39a" font-size="13" font-weight="700" font-family="sans-serif">NEXT REWARD: ${esc(nxt)}</text>
-        `, f),
-      };
-    });
+    const frames = [];
+    for (let f = 0; f < 8; f++) {
+      const bob = Math.sin((f / 8) * Math.PI * 2) * 3;
+      const body = `
+        <circle cx="106" cy="${142 + bob}" r="54" fill="${boxBg}" stroke="#0284c7" stroke-width="3"/>
+        ${mouse3D(106, 144 + bob, 1.55, true)}
+        <text x="196" y="80" fill="${muted}" font-size="12" font-weight="800">RODENT DEX PROGRESS</text>
+        <text x="612" y="80" text-anchor="end" fill="#0284c7" font-size="14" font-weight="800">${disc} / ${tot} SPECIES</text>
+        <rect x="196" y="92" width="416" height="14" rx="7" fill="${boxStroke}"/>
+        <rect x="196" y="92" width="${Math.round(416 * clamp(disc / tot, 0, 1))}" height="14" rx="7" fill="#0284c7"/>
+        <rect x="196" y="124" width="130" height="84" rx="13" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+        <text x="210" y="148" fill="${muted}" font-size="11" font-weight="800">CAUGHT</text>
+        <text x="210" y="186" fill="${ink}" font-size="26" font-weight="800">${num(cat)}</text>
+        <rect x="338" y="124" width="130" height="84" rx="13" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+        <text x="352" y="148" fill="${muted}" font-size="11" font-weight="800">ZOO VALUE</text>
+        <text x="352" y="186" fill="#d97706" font-size="22" font-weight="800">${num(val)}</text>
+        <rect x="480" y="124" width="132" height="84" rx="13" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+        <text x="494" y="148" fill="${muted}" font-size="11" font-weight="800">FASTEST</text>
+        <text x="494" y="186" fill="#15803d" font-size="21" font-weight="800">${esc(fast)}</text>
+      `;
+      frames.push({ delay: 145, svg: fwrap(`${name}  |  RODENT ZOO`, '#0284c7', body, f) });
+    }
     return { W, H, repeat: 0, frames };
   }
 
   if (tab === 'ach') {
     const unlocked = Number(sp.get('u') || 0), total = Math.max(1, Number(sp.get('t2') || 20));
     const hid = Number(sp.get('h') || 0);
-    const barW = Math.round(576 * clamp(unlocked / total, 0, 1));
-    const badges = Array.from({ length: 8 }, (_, i) => {
-      const bx = 32 + i * 74;
-      const on = i < Math.round((unlocked / total) * 8);
-      return `<rect x="${bx}" y="70" width="64" height="66" rx="12" fill="${on ? (dark ? '#332414' : '#fef3c7') : boxBg}" stroke="${on ? '#d97706' : boxStroke}" stroke-width="${on ? 2.5 : 1.5}"/>
-        ${on ? iconCrown(bx + 32, 103, 0.72) : `<circle cx="${bx + 32}" cy="103" r="9" fill="${boxStroke}"/>`}`;
-    }).join('');
-    const body = `
-      ${badges}
-      <rect x="32" y="156" width="576" height="14" rx="7" fill="${boxStroke}"/>
-      <rect x="32" y="156" width="${barW}" height="14" rx="7" fill="#16a34a"/>
-      <text x="32" y="206" fill="${ink}" font-size="22" font-weight="800" font-family="sans-serif">${unlocked} / ${total} BADGES UNLOCKED</text>
-      <text x="608" y="206" text-anchor="end" fill="#9333ea" font-size="14" font-weight="800" font-family="sans-serif">SECRETS: ${hid} / 6</text>
-    `;
-    return { W, H, repeat: 0, frames: [0, 1, 2, 3].map((f) => ({ delay: 800, svg: fwrap(`${name}  |  BADGES`, '#16a34a', body, f) })) };
+    const barW = Math.round(596 * clamp(unlocked / total, 0, 1));
+    const frames = [];
+    for (let f = 0; f < 8; f++) {
+      const bob = Math.sin((f / 8) * Math.PI * 2) * 2.5;
+      const badges = Array.from({ length: 8 }, (_, i) => {
+        const bx = 32 + i * 76;
+        const on = i < Math.round((unlocked / total) * 8);
+        return `<rect x="${bx}" y="70" width="66" height="68" rx="13" fill="${on ? (dark ? '#2b1f12' : '#fef3c7') : boxBg}" stroke="${on ? '#ffb703' : boxStroke}" stroke-width="${on ? 2.4 : 1.5}"/>
+          ${on ? crown3D(bx + 33, 105 + (i % 2 === 0 ? bob : -bob), 0.72) : `<circle cx="${bx + 33}" cy="105" r="9" fill="${boxStroke}"/>`}`;
+      }).join('');
+      const body = `
+        ${badges}
+        <rect x="32" y="158" width="596" height="15" rx="7.5" fill="${boxStroke}"/>
+        <rect x="32" y="158" width="${barW}" height="15" rx="7.5" fill="#16a34a"/>
+        <text x="32" y="212" fill="${ink}" font-size="23" font-weight="800">${unlocked} / ${total} BADGES UNLOCKED</text>
+        <text x="628" y="212" text-anchor="end" fill="#9333ea" font-size="14.5" font-weight="800">SECRETS FOUND: ${hid} / 6</text>
+      `;
+      frames.push({ delay: 145, svg: fwrap(`${name}  |  BADGES`, '#16a34a', body, f) });
+    }
+    return { W, H, repeat: 0, frames };
   }
 
   if (tab === 'stats') {
     const today = Number(sp.get('td') || 0);
     const earnT = Number(sp.get('et') || 0), shadyT = Number(sp.get('st') || 0), catchT = Number(sp.get('ct') || 0), otherT = Number(sp.get('ot') || 0);
+    const cpi = sp.get('cpi') || '1.00x';
     const maxV = Math.max(1, earnT, shadyT, catchT, otherT);
     const bars = [
       { lbl: 'EARN', val: earnT, col: '#16a34a' },
@@ -1093,175 +1316,218 @@ function buildInvFrames(sp) {
       { lbl: 'OTHER', val: otherT, col: '#d97706' },
     ];
     const barRows = bars.map((b, i) => {
-      const y = 104 + i * 30;
-      const bw = Math.round(280 * (b.val / maxV));
+      const y = 108 + i * 31;
+      const bw = Math.round(300 * (b.val / maxV));
       return `
-        <text x="34" y="${y + 13}" fill="${muted}" font-size="12" font-weight="800" font-family="sans-serif">${b.lbl}</text>
-        <rect x="114" y="${y}" width="280" height="16" rx="8" fill="${boxStroke}"/>
-        <rect x="114" y="${y}" width="${Math.max(b.val > 0 ? 12 : 0, bw)}" height="16" rx="8" fill="${b.col}"/>
-        <text x="408" y="${y + 13}" fill="${ink}" font-size="13" font-weight="800" font-family="sans-serif">+${num(b.val)} CC</text>
+        <text x="34" y="${y + 13}" fill="${muted}" font-size="12.5" font-weight="800">${b.lbl}</text>
+        <rect x="116" y="${y}" width="300" height="17" rx="8.5" fill="${boxStroke}"/>
+        <rect x="116" y="${y}" width="${Math.max(b.val > 0 ? 14 : 0, bw)}" height="17" rx="8.5" fill="${b.col}"/>
+        <text x="430" y="${y + 14}" fill="${ink}" font-size="13.5" font-weight="800">+${num(b.val)} CC</text>
       `;
     }).join('');
     const body = `
-      <text x="34" y="80" fill="${ink}" font-size="22" font-weight="800" font-family="sans-serif">TODAY EARNED: +${num(today)} CHEESE CHIPS</text>
+      <text x="34" y="82" fill="${ink}" font-size="22" font-weight="800">TODAY: +${num(today)} CHEESE CHIPS</text>
+      <text x="626" y="82" text-anchor="end" fill="#d97706" font-size="13.5" font-weight="800">SERVER CPI ${esc(cpi)}</text>
       ${barRows}
     `;
-    return { W, H, repeat: 0, frames: [0, 1, 2, 3].map((f) => ({ delay: 800, svg: fwrap(`${name}  |  DAILY ANALYSIS`, '#d97706', body, f) })) };
+    return { W, H, repeat: 0, frames: Array.from({ length: 8 }, (_, f) => ({ delay: 145, svg: fwrap(`${name}  |  ECONOMY ANALYSIS`, '#d97706', body, f) })) };
   }
 
   const wallet = Number(sp.get('w') || 0), vault = Number(sp.get('v') || 0);
   const crates = Number(sp.get('cr') || 0), lures = Number(sp.get('lu') || 0), gear = Number(sp.get('gr') || 0);
-  const body = `
-    <g transform="translate(104,134)">
-      <rect x="-44" y="-36" width="88" height="72" rx="14" fill="${dark ? '#2b1e10' : '#fef3c7'}" stroke="#d97706" stroke-width="3"/>
-      <line x1="-44" y1="-8" x2="44" y2="-8" stroke="#d97706" stroke-width="3"/>
-      <rect x="-12" y="-16" width="24" height="16" rx="4" fill="#ffb703"/>
-    </g>
-    <rect x="192" y="54" width="200" height="72" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
-    <text x="208" y="76" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">WALLET (CHEESE CHIPS)</text>
-    <text x="208" y="110" fill="#b45309" font-size="25" font-weight="800" font-family="sans-serif">${num(wallet)}</text>
-    <rect x="406" y="54" width="200" height="72" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
-    <text x="422" y="76" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">VAULT</text>
-    <text x="422" y="110" fill="${ink}" font-size="25" font-weight="800" font-family="sans-serif">${num(vault)}</text>
-    <rect x="192" y="138" width="130" height="72" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
-    <text x="206" y="160" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">GEAR</text>
-    <text x="206" y="196" fill="${ink}" font-size="23" font-weight="800" font-family="sans-serif">${gear}</text>
-    <rect x="334" y="138" width="130" height="72" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
-    <text x="348" y="160" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">PACKS</text>
-    <text x="348" y="196" fill="#9333ea" font-size="23" font-weight="800" font-family="sans-serif">${crates}</text>
-    <rect x="476" y="138" width="130" height="72" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
-    <text x="490" y="160" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">LURES</text>
-    <text x="490" y="196" fill="#15803d" font-size="23" font-weight="800" font-family="sans-serif">${lures}</text>
-  `;
-  return { W, H, repeat: 0, frames: [0, 1, 2, 3].map((f) => ({ delay: 800, svg: fwrap(`${name}  |  INVENTORY`, '#d97706', body, f) })) };
+  const frames = [];
+  for (let f = 0; f < 8; f++) {
+    const bob = Math.sin((f / 8) * Math.PI * 2) * 3;
+    const body = `
+      <g transform="translate(106,${142 + bob})">
+        <ellipse cx="0" cy="40" rx="44" ry="8" fill="#000000" opacity="0.28"/>
+        <rect x="-46" y="-36" width="92" height="72" rx="16" fill="url(#gGoldDark)" stroke="url(#gGold)" stroke-width="3"/>
+        <rect x="-46" y="-36" width="92" height="28" rx="14" fill="url(#gGold)"/>
+        <rect x="-13" y="-16" width="26" height="18" rx="5" fill="#23160a" stroke="#ffe066" stroke-width="2"/>
+      </g>
+      <rect x="196" y="56" width="206" height="76" rx="13" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+      <text x="212" y="79" fill="${muted}" font-size="11.5" font-weight="800">WALLET (CHEESE CHIPS)</text>
+      <text x="212" y="114" fill="${dark ? '#ffe066' : '#b45309'}" font-size="26" font-weight="800">${num(wallet)}</text>
+      <rect x="416" y="56" width="206" height="76" rx="13" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+      <text x="432" y="79" fill="${muted}" font-size="11.5" font-weight="800">VAULT</text>
+      <text x="432" y="114" fill="${ink}" font-size="26" font-weight="800">${num(vault)}</text>
+      <rect x="196" y="144" width="134" height="74" rx="13" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+      <text x="210" y="167" fill="${muted}" font-size="11" font-weight="800">GEAR</text>
+      <text x="210" y="203" fill="${ink}" font-size="24" font-weight="800">${gear}</text>
+      <rect x="342" y="144" width="134" height="74" rx="13" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+      <text x="356" y="167" fill="${muted}" font-size="11" font-weight="800">PACKS</text>
+      <text x="356" y="203" fill="#9333ea" font-size="24" font-weight="800">${crates}</text>
+      <rect x="488" y="144" width="134" height="74" rx="13" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+      <text x="502" y="167" fill="${muted}" font-size="11" font-weight="800">LURES</text>
+      <text x="502" y="203" fill="#15803d" font-size="24" font-weight="800">${lures}</text>
+    `;
+    frames.push({ delay: 145, svg: fwrap(`${name}  |  INVENTORY`, '#d97706', body, f) });
+  }
+  return { W, H, repeat: 0, frames };
 }
 
 function buildShopViewFrames(sp) {
-  const W = 640, H = 224;
+  const W = 660, H = 232;
   const cat = (sp.get('cat') || 'gear').toLowerCase();
   const wallet = Number(sp.get('w') || 0);
   const page = Number(sp.get('pg') || 1), maxP = Number(sp.get('mp') || 1);
+  const cpi = sp.get('cpi') || '1.00x';
   const dark = cat === 'blackmarket';
-  const titles = { gear: 'GEAR & UPGRADES', rodent: 'BAIT & CRATES', silly: 'SILLY & CHAOS', blackmarket: 'BLACK MARKET', roles: 'PREMIUM ROLES' };
-  const accent = dark ? '#c084fc' : cat === 'rodent' ? '#0284c7' : cat === 'silly' ? '#ec4899' : '#f59e0b';
-  const ink = dark ? '#fff8eb' : '#241608';
-  const muted = dark ? '#bfa98e' : '#785630';
-  const icon = dark ? iconDiamond(104, 122, 1.45) : cat === 'rodent' ? iconRat(104, 124, 1.55) : cat === 'roles' ? iconCrown(104, 122, 1.45) : cat === 'silly' ? iconTopHat(104, 122, 1.45) : iconCheese(104, 122, 1.45);
-  const body = `
-    <circle cx="104" cy="124" r="54" fill="${dark ? '#201811' : '#fffdf8'}" stroke="${accent}" stroke-width="3"/>
-    ${icon}
-    <text x="190" y="96" fill="${ink}" font-size="30" font-weight="800" font-family="sans-serif">${esc(titles[cat] || 'CHEESE SHOP')}</text>
-    <text x="190" y="134" fill="${dark ? '#ffe066' : '#d97706'}" font-size="21" font-weight="800" font-family="sans-serif">WALLET: ${num(wallet)} CHEESE CHIPS</text>
-    <text x="190" y="170" fill="${muted}" font-size="14" font-weight="800" font-family="sans-serif">PAGE ${page} / ${maxP}  |  TAP BUY #1-#4 BELOW</text>
-  `;
-  return {
-    W, H, repeat: 0,
-    frames: [0, 1, 2, 3].map((f) => ({
-      delay: 820,
-      svg: dark ? darkFrame(W, H, 'BURROW STORE', accent, body, f) : brightFrame(W, H, 'BURROW STORE', accent, body, f),
-    })),
-  };
+  const titles = { gear: 'GEAR & UPGRADES', rodent: 'BAIT & PACKS', silly: 'SILLY & CHAOS', blackmarket: 'BLACK MARKET', roles: 'CUSTOM ROLES' };
+  const accent = dark ? '#c084fc' : cat === 'rodent' ? '#0284c7' : cat === 'silly' ? '#ec4899' : '#d97706';
+  const ink = dark ? '#fff8eb' : '#1a1006';
+  const muted = dark ? '#c8b39a' : '#5c3d1e';
+  const frames = [];
+  for (let f = 0; f < 8; f++) {
+    const bob = Math.sin((f / 8) * Math.PI * 2) * 3;
+    const icon = dark ? diamond3D(106, 128 + bob, 1.38) : cat === 'rodent' ? mouse3D(106, 130 + bob, 1.48, true) : cat === 'roles' ? crown3D(106, 128 + bob, 1.38) : cat === 'silly' ? topHat3D(106, 130 + bob, 1.45) : cheese3D(106, 128 + bob, 1.42);
+    const body = `
+      <circle cx="106" cy="128" r="56" fill="${dark ? '#17110b' : '#fffcf5'}" stroke="${accent}" stroke-width="3"/>
+      ${icon}
+      <text x="194" y="96" fill="${ink}" font-size="31" font-weight="800">${esc(titles[cat] || 'CHEESE SHOP')}</text>
+      <text x="194" y="136" fill="${dark ? '#ffe066' : '#b45309'}" font-size="22" font-weight="800">WALLET: ${num(wallet)} CHEESE CHIPS</text>
+      <text x="194" y="172" fill="${muted}" font-size="14" font-weight="800">PAGE ${page}/${maxP}  |  MARKET CPI: ${esc(cpi)}</text>
+    `;
+    frames.push({
+      delay: 145,
+      svg: dark ? foilDarkFrame(W, H, 'ALLEY STORE', accent, body, f, 8) : foilBrightFrame(W, H, 'BURROW STORE', accent, body, f, 8),
+    });
+  }
+  return { W, H, repeat: 0, frames };
+}
+
+function buildScratchSvg(sp) {
+  const W = 660, H = 280;
+  const rev = (sp.get('r') || '').split(',').filter(Boolean).map(Number);
+  const prizes = (sp.get('pr') || '?,?,?,?,?,?').split(',');
+  const done = sp.get('done') === '1';
+  const msg = sp.get('msg') || 'TAP 3 GOLD FOIL TILES';
+  const accent = done ? '#34d399' : '#ffb703';
+
+  const tiles = Array.from({ length: 6 }, (_, i) => {
+    const col = i % 3, row = Math.floor(i / 3);
+    const x = 34 + col * 200, y = 62 + row * 80;
+    const isRev = rev.includes(i) || done;
+    const val = (prizes[i] || '?').trim();
+    if (!isRev) {
+      return `
+        <rect x="${x}" y="${y}" width="186" height="68" rx="14" fill="url(#gGold)" stroke="#fff3b0" stroke-width="2"/>
+        <rect x="${x}" y="${y}" width="186" height="68" rx="14" fill="url(#foilStripesLight)"/>
+        <text x="${x + 93}" y="${y + 42}" text-anchor="middle" fill="#23160a" font-size="20" font-weight="800">FOIL #${i + 1}</text>
+      `;
+    }
+    const isHit = rev.includes(i);
+    const stroke = val.includes('RAT') ? '#38bdf8' : val.includes('CRATE') ? '#c084fc' : '#34d399';
+    return `
+      <rect x="${x}" y="${y}" width="186" height="68" rx="14" fill="${isHit ? '#1c150e' : '#120d09'}" stroke="${isHit ? stroke : '#3d2d1f'}" stroke-width="${isHit ? 2.8 : 1.4}" opacity="${isHit ? 1 : 0.6}"/>
+      <text x="${x + 93}" y="${y + 42}" text-anchor="middle" fill="${isHit ? '#ffe066' : '#8a745d'}" font-size="18" font-weight="800">${esc(val)}</text>
+    `;
+  }).join('');
+
+  return foilDarkFrame(W, H, 'GOLDEN FOIL SCRATCH PACK', accent, `
+    ${tiles}
+    <text x="${W / 2}" y="250" text-anchor="middle" fill="${accent}" font-size="17" font-weight="800">${esc(msg.slice(0, 48))}</text>
+  `, 2, 8);
 }
 
 function buildDigSvg(sp) {
-  const W = 640, H = 290;
+  const W = 660, H = 294;
   const opened = (sp.get('o') || '').split(',').filter(Boolean).map(Number);
   const rocks = (sp.get('r') || '').split(',').filter(Boolean).map(Number);
   const done = sp.get('done') === '1';
   const hitRock = done && opened.some((i) => rocks.includes(i));
   const pot = Number(sp.get('pot') || 0);
-  const accent = hitRock ? '#e11d48' : done ? '#16a34a' : '#f59e0b';
+  const accent = hitRock ? '#e11d48' : done ? '#15803d' : '#d97706';
   const cells = [];
   for (let i = 0; i < 9; i++) {
     const col = i % 3, row = Math.floor(i / 3);
-    const x = 36 + col * 74, y = 58 + row * 68;
+    const x = 36 + col * 76, y = 60 + row * 70;
     const isOpen = opened.includes(i), isRock = rocks.includes(i);
-    let fill = '#fffdf8', stroke = '#dfc79b', inner = `<text x="${x + 32}" y="${y + 38}" text-anchor="middle" fill="#a88c65" font-size="18" font-weight="800" font-family="sans-serif">${i + 1}</text>`;
+    let fill = '#fffcf5', stroke = '#c9a66b', inner = `<text x="${x + 33}" y="${y + 39}" text-anchor="middle" fill="#8a6b43" font-size="18" font-weight="800">${i + 1}</text>`;
     if (isOpen && isRock) {
       fill = '#fee2e2'; stroke = '#e11d48';
-      inner = `<polygon points="${x + 14},${y + 46} ${x + 32},${y + 14} ${x + 50},${y + 46}" fill="#57534e" stroke="#292524" stroke-width="2.5"/>`;
+      inner = `<polygon points="${x + 15},${y + 48} ${x + 33},${y + 14} ${x + 51},${y + 48}" fill="#57534e" stroke="#292524" stroke-width="2.2"/>`;
     } else if (isOpen) {
       fill = '#dcfce7'; stroke = '#16a34a';
-      inner = iconCheese(x + 32, y + 32, 0.7);
+      inner = cheese3D(x + 33, y + 32, 0.65);
     } else if (done && isRock) {
-      fill = '#f5e8cc'; stroke = '#e11d48';
-      inner = `<circle cx="${x + 32}" cy="${y + 30}" r="11" fill="#78716c"/>`;
+      fill = '#f3e3c3'; stroke = '#e11d48';
+      inner = `<circle cx="${x + 33}" cy="${y + 31}" r="11" fill="#78716c"/>`;
     }
-    cells.push(`<rect x="${x}" y="${y}" width="64" height="58" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>${inner}`);
+    cells.push(`<rect x="${x}" y="${y}" width="66" height="60" rx="11" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>${inner}`);
   }
   const statusTxt = hitRock ? 'HIT A ROCK!' : done ? `CASHED +${num(pot)}` : `BASKET: ${num(pot)} CC`;
-  return brightFrame(W, H, 'GARDEN DIG  -  3X3', accent, `
+  return foilBrightFrame(W, H, 'GARDEN DIG  |  3X3', accent, `
     ${cells.join('')}
-    <text x="292" y="106" fill="#785630" font-size="14" font-weight="800" font-family="sans-serif">7 CHEESE PLOTS  |  2 ROCKS</text>
-    <text x="292" y="156" fill="${accent}" font-size="32" font-weight="800" font-family="sans-serif">${esc(statusTxt)}</text>
-    <text x="292" y="198" fill="#241608" font-size="15" font-weight="700" font-family="sans-serif">${done ? 'ROUND COMPLETE' : 'DIG ANOTHER PLOT OR CASH OUT'}</text>
-  `);
+    <text x="298" y="108" fill="#5c3d1e" font-size="14" font-weight="800">7 CHEESE PLOTS  |  2 ROCKS</text>
+    <text x="298" y="158" fill="${accent}" font-size="33" font-weight="800">${esc(statusTxt)}</text>
+    <text x="298" y="200" fill="#1a1006" font-size="15.5" font-weight="700">${done ? 'ROUND COMPLETE' : 'DIG ANOTHER PLOT OR CASH OUT'}</text>
+  `, 2, 8);
 }
 
 function buildHaggleSvg(sp) {
-  const W = 640, H = 260;
+  const W = 660, H = 264;
   const offer = Number(sp.get('o') || 140), pat = clamp(Number(sp.get('p') ?? 3), 0, 3);
   const rd = Number(sp.get('r') || 1), st = sp.get('st') || 'play';
-  const accent = st === 'win' ? '#16a34a' : st === 'lose' ? '#e11d48' : '#f59e0b';
-  const bars = [0, 1, 2].map((i) => `<rect x="${296 + i * 96}" y="164" width="82" height="16" rx="8" fill="${i < pat ? '#16a34a' : '#ebd6ad'}"/>`).join('');
-  return brightFrame(W, H, `MARKET STALL  -  ROUND ${rd}/3`, accent, `
-    <rect x="38" y="64" width="218" height="148" rx="16" fill="#fffdf8" stroke="#f59e0b" stroke-width="2.5"/>
-    ${iconCheese(147, 138, 1.65)}
-    <text x="296" y="96" fill="#785630" font-size="14" font-weight="800" font-family="sans-serif">${st === 'win' ? 'DEAL CLOSED' : st === 'lose' ? 'BUYER WALKED' : 'BUYER OFFER'}</text>
-    <text x="296" y="142" fill="${accent}" font-size="36" font-weight="800" font-family="sans-serif">${num(offer)} CC</text>
+  const accent = st === 'win' ? '#15803d' : st === 'lose' ? '#e11d48' : '#d97706';
+  const bars = [0, 1, 2].map((i) => `<rect x="${300 + i * 100}" y="166" width="86" height="17" rx="8.5" fill="${i < pat ? '#16a34a' : '#dfc79b'}"/>`).join('');
+  return foilBrightFrame(W, H, `MARKET STALL  |  ROUND ${rd}/3`, accent, `
+    <rect x="38" y="64" width="222" height="150" rx="16" fill="#fffcf5" stroke="#d97706" stroke-width="2.5"/>
+    ${cheese3D(149, 138, 1.65)}
+    <text x="300" y="98" fill="#5c3d1e" font-size="14" font-weight="800">${st === 'win' ? 'DEAL CLOSED' : st === 'lose' ? 'BUYER WALKED' : 'BUYER OFFER'}</text>
+    <text x="300" y="144" fill="${accent}" font-size="38" font-weight="800">${num(offer)} CC</text>
     ${bars}
-    <text x="296" y="210" fill="#241608" font-size="14" font-weight="800" font-family="sans-serif">PATIENCE: ${pat} / 3</text>
-  `);
+    <text x="300" y="212" fill="#1a1006" font-size="14.5" font-weight="800">PATIENCE: ${pat} / 3</text>
+  `, 2, 8);
 }
 
 function buildKitchenSvg(sp) {
-  const W = 640, H = 260;
+  const W = 660, H = 264;
   const ord = (sp.get('ord') || 'Fresh,Toasted,Herbs').split(',');
   const pk = (sp.get('pk') || '').split(',').filter(Boolean);
   const pay = Number(sp.get('pay') || 0);
   const done = pk.length >= 3;
-  const accent = done ? (pay >= 300 ? '#16a34a' : pay >= 150 ? '#f59e0b' : '#e11d48') : '#f59e0b';
+  const accent = done ? (pay >= 300 ? '#15803d' : pay >= 150 ? '#d97706' : '#e11d48') : '#d97706';
   const slots = [0, 1, 2].map((i) => {
-    const bx = 34 + i * 194;
-    const got = pk[i];
-    const match = got && got === ord[i];
-    const fill = !got ? '#fffdf8' : match ? '#dcfce7' : '#fee2e2';
-    const stroke = !got ? '#dfc79b' : match ? '#16a34a' : '#e11d48';
-    return `<rect x="${bx}" y="96" width="180" height="90" rx="13" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
-      <text x="${bx + 90}" y="124" text-anchor="middle" fill="#785630" font-size="12" font-weight="800" font-family="sans-serif">WANT: ${esc(ord[i] || '')}</text>
-      <text x="${bx + 90}" y="164" text-anchor="middle" fill="#241608" font-size="22" font-weight="800" font-family="sans-serif">${esc(got || '?')}</text>`;
+    const bx = 34 + i * 200;
+    const got = pk[i], match = got && got === ord[i];
+    const fill = !got ? '#fffcf5' : match ? '#dcfce7' : '#fee2e2';
+    const stroke = !got ? '#c9a66b' : match ? '#16a34a' : '#e11d48';
+    return `<rect x="${bx}" y="96" width="186" height="92" rx="14" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
+      <text x="${bx + 93}" y="124" text-anchor="middle" fill="#5c3d1e" font-size="12" font-weight="800">WANT: ${esc(ord[i] || '')}</text>
+      <text x="${bx + 93}" y="165" text-anchor="middle" fill="#1a1006" font-size="23" font-weight="800">${esc(got || '?')}</text>`;
   }).join('');
-  return brightFrame(W, H, 'CHEESE KITCHEN', accent, `
-    <text x="34" y="76" fill="#241608" font-size="19" font-weight="800" font-family="sans-serif">TICKET: ${esc(ord.join(' + '))}</text>
+  return foilBrightFrame(W, H, 'CHEESE KITCHEN', accent, `
+    <text x="34" y="76" fill="#1a1006" font-size="20" font-weight="800">TICKET: ${esc(ord.join(' + '))}</text>
     ${slots}
-    <text x="34" y="226" fill="${accent}" font-size="20" font-weight="800" font-family="sans-serif">${done ? `SERVED  +${num(pay)} CHEESE CHIPS` : `STEP ${pk.length + 1} OF 3`}</text>
-  `);
+    <text x="34" y="230" fill="${accent}" font-size="21" font-weight="800">${done ? `SERVED  +${num(pay)} CHEESE CHIPS` : `STEP ${pk.length + 1} OF 3`}</text>
+  `, 2, 8);
 }
 
 function buildSafeSvg(sp) {
-  const W = 640, H = 260;
+  const W = 660, H = 264;
   const cur = (sp.get('cur') || '').split(',').filter(Boolean);
   const left = Number(sp.get('left') ?? 4);
   const ex = Number(sp.get('ex') || 0), nr = Number(sp.get('nr') || 0);
   const st = sp.get('st') || 'play';
   const accent = st === 'win' ? '#34d399' : st === 'lose' ? '#f43f5e' : '#c084fc';
   const boxes = [0, 1, 2].map((i) => {
-    const bx = 42 + i * 116;
+    const bx = 42 + i * 118;
     const d = cur[i] || '_';
-    return `<rect x="${bx}" y="72" width="98" height="106" rx="14" fill="#110d09" stroke="${accent}" stroke-width="2.5"/>
-      <text x="${bx + 49}" y="138" text-anchor="middle" fill="#fff8eb" font-size="42" font-weight="800" font-family="sans-serif">${esc(d)}</text>`;
+    return `<rect x="${bx}" y="72" width="102" height="108" rx="15" fill="#120d09" stroke="${accent}" stroke-width="2.5"/>
+      <text x="${bx + 51}" y="140" text-anchor="middle" fill="#fff8eb" font-size="44" font-weight="800">${esc(d)}</text>`;
   }).join('');
-  return darkFrame(W, H, 'VAULT SAFECRACK', accent, `
+  return foilDarkFrame(W, H, 'VAULT SAFECRACK', accent, `
     ${boxes}
-    <text x="418" y="98" fill="#bfa98e" font-size="13" font-weight="800" font-family="sans-serif">TRIES LEFT: ${left}</text>
-    <circle cx="430" cy="134" r="8" fill="#34d399"/><text x="448" y="140" fill="#fff8eb" font-size="17" font-weight="800" font-family="sans-serif">${ex} EXACT</text>
-    <circle cx="430" cy="168" r="8" fill="#ffb703"/><text x="448" y="174" fill="#fff8eb" font-size="17" font-weight="800" font-family="sans-serif">${nr} NEAR</text>
-    <text x="42" y="220" fill="${accent}" font-size="16" font-weight="800" font-family="sans-serif">${st === 'lose' ? 'SAFE LOCKED OUT' : 'ENTER 3 UNIQUE DIGITS (1-4)'}</text>
-  `);
+    <text x="424" y="100" fill="#c8b39a" font-size="13.5" font-weight="800">TRIES LEFT: ${left}</text>
+    <circle cx="436" cy="136" r="8" fill="#34d399"/><text x="454" y="142" fill="#fff8eb" font-size="17" font-weight="800">${ex} EXACT</text>
+    <circle cx="436" cy="170" r="8" fill="#ffb703"/><text x="454" y="176" fill="#fff8eb" font-size="17" font-weight="800">${nr} NEAR</text>
+    <text x="42" y="224" fill="${accent}" font-size="16" font-weight="800">${st === 'lose' ? 'SAFE LOCKED OUT' : 'ENTER 3 UNIQUE DIGITS (1-4)'}</text>
+  `, 2, 8);
 }
 
 function buildDuelSvg(sp) {
-  const W = 640, H = 276;
+  const W = 660, H = 280;
   const opened = (sp.get('o') || '').split(',').filter(Boolean).map(Number);
   const trap = Number(sp.get('tr') ?? -1);
   const pot = Number(sp.get('pot') || 200);
@@ -1270,22 +1536,22 @@ function buildDuelSvg(sp) {
   const accent = done ? '#34d399' : '#ffb703';
   const boxes = [0, 1, 2, 3, 4, 5].map((i) => {
     const col = i % 3, row = Math.floor(i / 3);
-    const x = 38 + col * 192, y = 60 + row * 78;
+    const x = 36 + col * 198, y = 62 + row * 80;
     const isOpen = opened.includes(i), isTrap = done && i === trap;
-    const fill = isTrap ? '#3d101b' : isOpen ? '#0d2b20' : '#201811';
-    const stroke = isTrap ? '#f43f5e' : isOpen ? '#34d399' : '#4a3623';
+    const fill = isTrap ? '#450f1d' : isOpen ? '#0d3122' : '#1b140d';
+    const stroke = isTrap ? '#f43f5e' : isOpen ? '#34d399' : '#57402a';
     const lbl = isTrap ? 'SNAP!' : isOpen ? 'CLEAR' : `BOX ${i + 1}`;
-    return `<rect x="${x}" y="${y}" width="176" height="64" rx="12" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
-      <text x="${x + 88}" y="${y + 40}" text-anchor="middle" fill="${isTrap ? '#fda4af' : isOpen ? '#86efac' : '#fff8eb'}" font-size="18" font-weight="800" font-family="sans-serif">${lbl}</text>`;
+    return `<rect x="${x}" y="${y}" width="184" height="66" rx="13" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
+      <text x="${x + 92}" y="${y + 41}" text-anchor="middle" fill="${isTrap ? '#fda4af' : isOpen ? '#86efac' : '#fff8eb'}" font-size="19" font-weight="800">${lbl}</text>`;
   }).join('');
-  return darkFrame(W, H, `MOUSETRAP DUEL  |  POT ${num(pot)} CHEESE CHIPS`, accent, `
+  return foilDarkFrame(W, H, `MOUSETRAP DUEL  |  POT ${num(pot)} CC`, accent, `
     ${boxes}
-    <text x="${W / 2}" y="242" text-anchor="middle" fill="${accent}" font-size="18" font-weight="800" font-family="sans-serif">${done ? `WINNER: ${esc(turn.toUpperCase())}` : `TURN: ${esc(turn.toUpperCase())}`}</text>
-  `);
+    <text x="${W / 2}" y="248" text-anchor="middle" fill="${accent}" font-size="19" font-weight="800">${done ? `WINNER: ${esc(turn.toUpperCase())}` : `TURN: ${esc(turn.toUpperCase())}`}</text>
+  `, 2, 8);
 }
 
 function buildSquadFrames(sp) {
-  const W = 640, H = 266;
+  const W = 660, H = 270;
   const mode = sp.get('m') || 'exp';
   const p1 = (sp.get('n1') || 'Squad').slice(0, 16), p2 = (sp.get('n2') || 'Rival').slice(0, 16);
   const r1 = Number(sp.get('r1') || 100), r2 = Number(sp.get('r2') || 80);
@@ -1295,180 +1561,91 @@ function buildSquadFrames(sp) {
 
   if (mode === 'battle') {
     const maxR = Math.max(1, r1, r2);
-    for (let f = 0; f < 5; f++) {
-      const prog = (f + 1) / 5;
-      const w1 = Math.round(440 * (r1 / maxR) * prog), w2 = Math.round(440 * (r2 / maxR) * prog);
-      const accent = f === 4 ? (won ? '#34d399' : '#f43f5e') : '#ffb703';
+    for (let f = 0; f < 8; f++) {
+      const prog = (f + 1) / 8;
+      const w1 = Math.round(470 * (r1 / maxR) * prog), w2 = Math.round(470 * (r2 / maxR) * prog);
+      const accent = f === 7 ? (won ? '#34d399' : '#f43f5e') : '#ffb703';
       frames.push({
-        delay: f === 4 ? 6000 : 140,
-        svg: darkFrame(W, H, 'RODENT SQUAD CLASH', accent, `
-          <text x="38" y="84" fill="#fff8eb" font-size="16" font-weight="800" font-family="sans-serif">${esc(p1)} (${r1})</text>
-          <rect x="38" y="94" width="440" height="20" rx="10" fill="#2b2016"/><rect x="38" y="94" width="${w1}" height="20" rx="10" fill="#34d399"/>
-          <text x="38" y="152" fill="#fff8eb" font-size="16" font-weight="800" font-family="sans-serif">${esc(p2)} (${r2})</text>
-          <rect x="38" y="162" width="440" height="20" rx="10" fill="#2b2016"/><rect x="38" y="162" width="${w2}" height="20" rx="10" fill="#f43f5e"/>
-          <text x="38" y="226" fill="${accent}" font-size="22" font-weight="800" font-family="sans-serif">${f === 4 ? (won ? `${esc(p1.toUpperCase())} WINS +${num(pay)} CC` : `${esc(p2.toUpperCase())} WINS +${num(pay)} CC`) : 'CLASHING...'}</text>
-        `),
+        delay: f === 7 ? 6000 : 105,
+        svg: foilDarkFrame(W, H, 'RODENT SQUAD CLASH', accent, `
+          <text x="38" y="86" fill="#fff8eb" font-size="16" font-weight="800">${esc(p1)} (${r1})</text>
+          <rect x="38" y="96" width="470" height="22" rx="11" fill="#261b11"/><rect x="38" y="96" width="${w1}" height="22" rx="11" fill="#34d399"/>
+          <text x="38" y="156" fill="#fff8eb" font-size="16" font-weight="800">${esc(p2)} (${r2})</text>
+          <rect x="38" y="166" width="470" height="22" rx="11" fill="#261b11"/><rect x="38" y="166" width="${w2}" height="22" rx="11" fill="#f43f5e"/>
+          <text x="38" y="232" fill="${accent}" font-size="23" font-weight="800" data-shadow="1">${f === 7 ? (won ? `${esc(p1.toUpperCase())} WINS +${num(pay)} CC` : `${esc(p2.toUpperCase())} WINS +${num(pay)} CC`) : 'CLASHING...'}</text>
+        `, f, 8),
       });
     }
     return { frames, W, H, repeat: -1 };
   }
 
-  for (let f = 0; f < 5; f++) {
-    const xPos = 82 + f * 96;
-    const done = f === 4;
+  for (let f = 0; f < 8; f++) {
+    const done = f === 7;
     frames.push({
-      delay: done ? 6000 : 140,
-      svg: brightFrame(W, H, 'SQUAD EXPEDITION', '#16a34a', `
-        <rect x="36" y="138" width="568" height="14" rx="7" fill="#ebd6ad"/>
-        <rect x="36" y="138" width="${Math.round(568 * ((f + 1) / 5))}" height="14" rx="7" fill="#16a34a"/>
-        ${iconRat(xPos, 114, 1.15)}
-        <text x="36" y="200" fill="#241608" font-size="26" font-weight="800" font-family="sans-serif">${done ? `RETURNED  +${num(pay)} CHEESE CHIPS` : 'EXPLORING TUNNELS...'}</text>
-        <text x="36" y="230" fill="#785630" font-size="15" font-weight="700" font-family="sans-serif">SQUAD POWER: ${num(r1)}</text>
-      `),
+      delay: done ? 6000 : 105,
+      svg: foilBrightFrame(W, H, 'SQUAD EXPEDITION', '#15803d', `
+        ${mouseProgressBar(36, 114, 534, (f + 1) / 8, f)}
+        <text x="36" y="200" fill="#1a1006" font-size="27" font-weight="800">${done ? `RETURNED  +${num(pay)} CHEESE CHIPS` : 'EXPLORING DEEP TUNNELS...'}</text>
+        <text x="36" y="232" fill="#5c3d1e" font-size="15.5" font-weight="700">SQUAD POWER: ${num(r1)}</text>
+      `, f, 8),
     });
   }
   return { frames, W, H, repeat: -1 };
 }
 
-
-// ===== SHADY ROULETTE ANIMATION (Dark Espresso & Gold Wheel, 640x276) =====
-function buildRouletteFrames(sp) {
-  const W = 640, H = 276;
-  const landedNum = clamp(Number(sp.get('n') ?? 17), 0, 36);
-  const landedCol = (sp.get('c') || 'red').toLowerCase();
-  const pickCol = (sp.get('p') || 'red').toUpperCase();
-  const won = sp.get('w') === '1';
-  const diff = Number(sp.get('d') || 0);
-  const colHex = (c) => (c === 'green' ? '#16a34a' : c === 'red' ? '#dc2626' : '#1f1914');
-
-  const frames = [];
-  for (let f = 0; f < 7; f++) {
-    const done = f === 6;
-    const rot = f * 52;
-    const showNum = done ? landedNum : ((landedNum + (6 - f) * 7) % 37);
-    const showCol = done ? landedCol : (showNum === 0 ? 'green' : showNum % 2 === 0 ? 'black' : 'red');
-    const accent = done ? (won ? '#34d399' : '#f43f5e') : '#ffb703';
-
-    // 12 decorative wheel spokes
-    const spokes = Array.from({ length: 12 }, (_, i) => {
-      const ang = (i * 30 + rot) * (Math.PI / 180);
-      const x2 = (Math.cos(ang) * 70).toFixed(1), y2 = (Math.sin(ang) * 70).toFixed(1);
-      const dotCol = i === 0 ? '#16a34a' : i % 2 === 0 ? '#dc2626' : '#26201a';
-      const dx = (Math.cos(ang) * 56).toFixed(1), dy = (Math.sin(ang) * 56).toFixed(1);
-      return `<line x1="0" y1="0" x2="${x2}" y2="${y2}" stroke="#4a3623" stroke-width="1.5"/>
-        <circle cx="${dx}" cy="${dy}" r="6.5" fill="${dotCol}" stroke="#ffb703" stroke-opacity="0.45" stroke-width="1"/>`;
-    }).join('');
-
-    const ballAng = (-f * 68) * (Math.PI / 180);
-    const bx = (Math.cos(ballAng) * (done ? 56 : 66)).toFixed(1);
-    const by = (Math.sin(ballAng) * (done ? 56 : 66)).toFixed(1);
-
-    frames.push({
-      delay: done ? 6000 : 135,
-      svg: darkFrame(W, H, 'ALLEY ROULETTE', accent, `
-        <g transform="translate(148,144)">
-          <circle r="76" fill="#24190e" stroke="#ffb703" stroke-width="3.5"/>
-          <circle r="66" fill="#140e09" stroke="#6b4e31" stroke-width="2"/>
-          ${spokes}
-          <circle r="30" fill="${colHex(showCol)}" stroke="#ffe066" stroke-width="2.5"/>
-          <text x="0" y="9" text-anchor="middle" fill="#fff8eb" font-size="24" font-weight="800" font-family="sans-serif">${showNum}</text>
-          <circle cx="${bx}" cy="${by}" r="5.5" fill="#fff8eb"/>
-        </g>
-        <text x="276" y="102" fill="#bfa98e" font-size="13" font-weight="800" font-family="sans-serif">${done ? 'BALL LANDED ON' : `BET ON ${pickCol} - SPINNING...`}</text>
-        <text x="276" y="150" fill="#fff8eb" font-size="36" font-weight="800" font-family="sans-serif">${done ? `${landedNum} ${landedCol.toUpperCase()}` : `${showNum} ...`}</text>
-        <text x="276" y="196" fill="${accent}" font-size="20" font-weight="800" font-family="sans-serif">${done ? (won ? `WIN  +${num(diff)} CHEESE CHIPS` : `LOSS  -${num(Math.abs(diff))} CHEESE CHIPS`) : 'NO MORE BETS'}</text>
-      `),
-    });
-  }
-  return { frames, W, H, repeat: -1 };
-}
-
-// ===== LUCKY SCRATCH PACK CARD (Bright Mike's Fanclub Card, 640x270) =====
-function buildScratchSvg(sp) {
-  const W = 640, H = 270;
-  const rev = (sp.get('r') || '').split(',').filter(Boolean).map(Number);
-  const prizes = (sp.get('pr') || '?,?,?, ?,?,?').split(',');
-  const done = sp.get('done') === '1';
-  const msg = sp.get('msg') || 'TAP 3 TILES TO SCRATCH';
-  const accent = done ? '#16a34a' : '#f59e0b';
-
-  const tiles = Array.from({ length: 6 }, (_, i) => {
-    const col = i % 3, row = Math.floor(i / 3);
-    const x = 34 + col * 194, y = 60 + row * 78;
-    const isRev = rev.includes(i) || done;
-    const val = (prizes[i] || '?').trim();
-    const fill = !isRev ? '#ffe8b6' : val.includes('RODENT') ? '#dbeafe' : val.includes('CRATE') ? '#f3e8ff' : '#dcfce7';
-    const stroke = !isRev ? '#d97706' : val.includes('RODENT') ? '#0284c7' : val.includes('CRATE') ? '#9333ea' : '#16a34a';
-    const fg = !isRev ? '#92400e' : '#241608';
-    return `<rect x="${x}" y="${y}" width="178" height="64" rx="12" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
-      <text x="${x + 89}" y="${y + 40}" text-anchor="middle" fill="${fg}" font-size="${isRev ? 15 : 18}" font-weight="800" font-family="sans-serif">${esc(isRev ? val : `TILE ${i + 1}`)}</text>`;
-  }).join('');
-
-  return brightFrame(W, H, 'LUCKY SCRATCH PACK', accent, `
-    ${tiles}
-    <text x="${W / 2}" y="242" text-anchor="middle" fill="#241608" font-size="16" font-weight="800" font-family="sans-serif">${esc(msg.slice(0, 48))}</text>
-  `);
-}
-
-
-// ===== UNIQUE MIKE'S FANCLUB ACHIEVEMENT POPUP GIF (640x210) =====
+// ===== 13. ACHIEVEMENT UNLOCKED + RAT PASS LEVEL UP POPUP GIFS (Richard-Inspired Foil + 3D Mouse!) =====
 function buildAchCardFrames(sp) {
-  const W = 640, H = 210;
+  const W = 660, H = 216;
   const name = (sp.get('n') || 'Achievement').slice(0, 26);
   const desc = (sp.get('d') || '').slice(0, 48);
   const user = (sp.get('u') || 'member').slice(0, 20);
   const secret = sp.get('sec') === '1';
   const accent = secret ? '#c084fc' : '#34d399';
   const frames = [];
-  for (let f = 0; f < 4; f++) {
-    const bob = f % 2 === 0 ? -3 : 2;
+  for (let f = 0; f < 8; f++) {
+    const bob = Math.sin((f / 8) * Math.PI * 2) * 3.5;
     frames.push({
-      delay: 750,
-      svg: darkFrame(W, H, secret ? 'SECRET UNLOCKED' : 'ACHIEVEMENT UNLOCKED', accent, `
-        <circle cx="96" cy="${114 + bob}" r="46" fill="#24190e" stroke="${accent}" stroke-width="3"/>
-        ${iconCrown(96, 114 + bob, 1.05)}
-        <text x="170" y="92" fill="#ffe066" font-size="24" font-weight="800" font-family="sans-serif">${esc(name)}</text>
-        <text x="170" y="128" fill="#fff8eb" font-size="14" font-weight="700" font-family="sans-serif">${esc(desc)}</text>
-        <text x="170" y="164" fill="#bfa98e" font-size="12" font-weight="700" font-family="sans-serif">UNLOCKED BY ${esc(user.toUpperCase())}</text>
-      `, f),
+      delay: 140,
+      svg: foilDarkFrame(W, H, secret ? 'SECRET BADGE UNLOCKED' : 'BADGE UNLOCKED', accent, `
+        <circle cx="102" cy="${118 + bob}" r="48" fill="#1f160e" stroke="url(#gGold)" stroke-width="3"/>
+        ${crown3D(102, 118 + bob, 1.12)}
+        <text x="176" y="96" fill="#ffe066" font-size="26" font-weight="800" data-shadow="1">${esc(name)}</text>
+        <text x="176" y="132" fill="#fff8eb" font-size="15" font-weight="700">${esc(desc)}</text>
+        <text x="176" y="168" fill="#c8b39a" font-size="12.5" font-weight="700">UNLOCKED BY ${esc(user.toUpperCase())}</text>
+      `, f, 8),
     });
   }
   return { frames, W, H, repeat: 0 };
 }
 
-// ===== UNIQUE MIKE'S FANCLUB RAT PASS XP GIF (640x200) =====
 function buildPassCardFrames(sp) {
-  const W = 640, H = 200;
+  const W = 660, H = 212;
   const lvl = Number(sp.get('lvl') || 0);
   const xp = Number(sp.get('xp') || 0);
-  const maxXp = Math.max(1, Number(sp.get('max') || 550));
+  const maxXp = Math.max(1, Number(sp.get('max') || 250));
   const add = Number(sp.get('add') || 0);
   const reason = (sp.get('r') || 'Progress').slice(0, 38);
   const lvlUp = sp.get('up') === '1';
   const accent = lvlUp ? '#ffe066' : '#38bdf8';
+  const pct = clamp(xp / maxXp, 0, 1);
   const frames = [];
-  for (let f = 0; f < 4; f++) {
-    const prog = clamp((xp / maxXp) * (f < 2 ? 0.85 : 1), 0, 1);
-    const barW = Math.round(410 * prog);
+  for (let f = 0; f < 8; f++) {
+    const animPct = pct * (f < 3 ? 0.72 + f * 0.1 : 1);
     frames.push({
-      delay: 750,
-      svg: darkFrame(W, H, lvlUp ? `RAT PASS LEVEL UP  ->  LVL ${lvl}` : `RAT PASS  |  LVL ${lvl}`, accent, `
-        <circle cx="88" cy="112" r="40" fill="#201811" stroke="${accent}" stroke-width="3"/>
-        ${iconCheese(88, 114, 0.92)}
-        <text x="156" y="88" fill="#fff8eb" font-size="20" font-weight="800" font-family="sans-serif">${esc(reason)}</text>
-        <rect x="156" y="106" width="410" height="18" rx="9" fill="#2c2117"/>
-        <rect x="156" y="106" width="${barW}" height="18" rx="9" fill="${accent}"/>
-        <text x="156" y="152" fill="${accent}" font-size="15" font-weight="800" font-family="sans-serif">${num(xp)} / ${num(maxXp)} XP  (+${num(add)})${lvlUp ? '   CLAIM IN /PASS!' : ''}</text>
-      `, f),
+      delay: 130,
+      svg: foilDarkFrame(W, H, lvlUp ? `RAT PASS LEVEL UP  ->  LVL ${lvl}` : `RAT PASS  |  LEVEL ${lvl}`, accent, `
+        <text x="34" y="88" fill="#fff8eb" font-size="22" font-weight="800" data-shadow="1">${esc(reason)}</text>
+        <text x="626" y="88" text-anchor="end" fill="${accent}" font-size="15" font-weight="800">+${num(add)} XP</text>
+        ${mouseProgressBar(34, 108, 540, animPct, f)}
+        <text x="34" y="168" fill="${accent}" font-size="15" font-weight="800">${num(xp)} / ${num(maxXp)} XP (${Math.round(pct * 100)}%)${lvlUp ? '   |   CLAIM IN /PASS!' : ''}</text>
+      `, f, 8),
     });
   }
   return { frames, W, H, repeat: 0 };
 }
 
-
-// ===== 3-SLOT RODENT SQUAD CARD (640x250, Animated Shimmer) =====
 function buildSquadViewFrames(sp) {
-  const W = 640, H = 250;
+  const W = 660, H = 258;
   const owner = (sp.get('n') || 'member').slice(0, 18);
   const totalPwr = Number(sp.get('pwr') || 0);
   const slots = [0, 1, 2].map((i) => {
@@ -1477,33 +1654,33 @@ function buildSquadViewFrames(sp) {
     return { name: nm || 'EMPTY SLOT', tier: (tier || '').toLowerCase(), pwr: Number(pwr || 0), empty: !nm };
   });
 
-  const cards = slots.map((s, i) => {
-    const bx = 28 + i * 198;
-    const col = s.empty ? '#4a3623' : (TIER_COLORS[s.tier] || '#ffb703');
-    return `
-      <rect x="${bx}" y="66" width="186" height="122" rx="14" fill="#201811" stroke="${col}" stroke-width="2.5"/>
-      <text x="${bx + 93}" y="90" text-anchor="middle" fill="${col}" font-size="11" font-weight="800" font-family="sans-serif">${s.empty ? `SLOT ${i + 1}` : esc(s.tier.toUpperCase())}</text>
-      ${s.empty ? `<circle cx="${bx + 93}" cy="126" r="16" fill="#2e2217"/>` : iconRat(bx + 93, 126, 0.95)}
-      <text x="${bx + 93}" y="164" text-anchor="middle" fill="#fff8eb" font-size="12.5" font-weight="800" font-family="sans-serif">${esc(s.name.slice(0, 14))}</text>
-      <text x="${bx + 93}" y="181" text-anchor="middle" fill="#ffe066" font-size="11" font-weight="800" font-family="sans-serif">${s.empty ? '-' : `PWR ${s.pwr}`}</text>
-    `;
-  }).join('');
-
-  return {
-    W, H, repeat: 0,
-    frames: [0, 1, 2, 3].map((f) => ({
-      delay: 800,
-      svg: darkFrame(W, H, `${owner}  |  RODENT SQUAD`, '#ffb703', `
+  const frames = [];
+  for (let f = 0; f < 8; f++) {
+    const bob = Math.sin((f / 8) * Math.PI * 2) * 2.5;
+    const cards = slots.map((s, i) => {
+      const bx = 28 + i * 204;
+      const col = s.empty ? '#4a3623' : (TIER_COLORS[s.tier] || '#ffb703');
+      return `
+        <rect x="${bx}" y="66" width="192" height="126" rx="15" fill="#17110b" stroke="${col}" stroke-width="2.5"/>
+        <text x="${bx + 96}" y="90" text-anchor="middle" fill="${col}" font-size="11.5" font-weight="800">${s.empty ? `SLOT ${i + 1}` : esc(s.tier.toUpperCase())}</text>
+        ${s.empty ? `<circle cx="${bx + 96}" cy="126" r="16" fill="#2a1f15"/>` : mouse3D(bx + 96, 126 + (i === 1 ? -bob : bob), 0.96, true)}
+        <text x="${bx + 96}" y="166" text-anchor="middle" fill="#fff8eb" font-size="13.5" font-weight="800">${esc(s.name.slice(0, 14))}</text>
+        <text x="${bx + 96}" y="183" text-anchor="middle" fill="#ffe066" font-size="11.5" font-weight="800">${s.empty ? '-' : `PWR ${s.pwr}`}</text>
+      `;
+    }).join('');
+    frames.push({
+      delay: 145,
+      svg: foilDarkFrame(W, H, `${owner}  |  RODENT SQUAD`, '#ffb703', `
         ${cards}
-        <text x="28" y="222" fill="#ffe066" font-size="18" font-weight="800" font-family="sans-serif">TOTAL SQUAD POWER: ${num(totalPwr)}</text>
-      `, f),
-    })),
-  };
+        <text x="28" y="228" fill="#ffe066" font-size="19" font-weight="800">TOTAL SQUAD POWER: ${num(totalPwr)}</text>
+      `, f, 8),
+    });
+  }
+  return { W, H, repeat: 0, frames };
 }
 
-// ===== /LAST SPAWN STATUS CARD (640x210, Pulsing Alert or Last Catch) =====
 function buildLastCardFrames(sp) {
-  const W = 640, H = 210;
+  const W = 660, H = 216;
   const waiting = sp.get('w') === '1';
   const name = (sp.get('n') || 'Wild Rodent').slice(0, 22);
   const tier = (sp.get('t') || 'common').toUpperCase();
@@ -1515,18 +1692,18 @@ function buildLastCardFrames(sp) {
   if (waiting) {
     return {
       W, H, repeat: 0,
-      frames: [0, 1, 2, 3].map((f) => {
-        const ring = 44 + (f % 2) * 8;
+      frames: Array.from({ length: 8 }, (_, f) => {
+        const ring = 44 + (f % 4) * 5;
         return {
-          delay: 620,
-          svg: darkFrame(W, H, 'WILD RODENT WAITING NOW!', '#ffb703', `
-            <circle cx="96" cy="116" r="${ring}" fill="none" stroke="#ffb703" stroke-width="3" opacity="${f % 2 === 0 ? 0.8 : 0.35}"/>
-            <circle cx="96" cy="116" r="40" fill="#24190e" stroke="#ffe066" stroke-width="2.5"/>
-            ${iconRat(96, 118, 1.25)}
-            <text x="168" y="96" fill="#ffe066" font-size="25" font-weight="800" font-family="sans-serif">${esc(name)}</text>
-            <text x="168" y="130" fill="#fff8eb" font-size="15" font-weight="700" font-family="sans-serif">SPAWNED ${esc(ago.toUpperCase())}  |  STILL UNCAUGHT!</text>
-            <text x="168" y="162" fill="#34d399" font-size="13.5" font-weight="800" font-family="sans-serif">GO GRAB IT IN THE CATCH CHANNEL</text>
-          `, f),
+          delay: 140,
+          svg: foilDarkFrame(W, H, 'WILD RODENT WAITING NOW!', '#ffb703', `
+            <circle cx="102" cy="118" r="${ring}" fill="none" stroke="#ffb703" stroke-width="3" opacity="${(0.85 - (f % 4) * 0.2).toFixed(2)}"/>
+            <circle cx="102" cy="118" r="42" fill="#21170e" stroke="url(#gGold)" stroke-width="2.5"/>
+            ${mouse3D(102, 120, 1.25, true)}
+            <text x="174" y="98" fill="#ffe066" font-size="26" font-weight="800" data-shadow="1">${esc(name)}</text>
+            <text x="174" y="132" fill="#fff8eb" font-size="15.5" font-weight="700">SPAWNED ${esc(ago.toUpperCase())}  |  STILL UNCAUGHT!</text>
+            <text x="174" y="166" fill="#34d399" font-size="14" font-weight="800">GO GRAB IT IN THE CATCH CHANNEL</text>
+          `, f, 8),
         };
       }),
     };
@@ -1534,15 +1711,15 @@ function buildLastCardFrames(sp) {
 
   return {
     W, H, repeat: 0,
-    frames: [0, 1, 2, 3].map((f) => ({
-      delay: 820,
-      svg: brightFrame(W, H, `LAST CATCH  |  WINDOW ${win}`, '#16a34a', `
-        <circle cx="96" cy="116" r="44" fill="#fffcf5" stroke="#16a34a" stroke-width="3"/>
-        ${iconRat(96, 118, 1.3)}
-        <text x="168" y="92" fill="#1f1307" font-size="24" font-weight="800" font-family="sans-serif">${esc(name)} (${esc(tier)})</text>
-        <text x="168" y="128" fill="#5e4120" font-size="15" font-weight="800" font-family="sans-serif">CAUGHT BY ${esc(by.toUpperCase())} IN ${esc(ms.toUpperCase())}</text>
-        <text x="168" y="162" fill="#15803d" font-size="13.5" font-weight="800" font-family="sans-serif">${esc(ago.toUpperCase())}  |  NO RODENT WAITING RIGHT NOW</text>
-      `, f),
+    frames: Array.from({ length: 8 }, (_, f) => ({
+      delay: 150,
+      svg: foilBrightFrame(W, H, `LAST CATCH  |  WINDOW ${win}`, '#15803d', `
+        <circle cx="102" cy="118" r="46" fill="#fffcf5" stroke="#15803d" stroke-width="3"/>
+        ${mouse3D(102, 120, 1.32, true)}
+        <text x="174" y="96" fill="#1a1006" font-size="25" font-weight="800">${esc(name)} (${esc(tier)})</text>
+        <text x="174" y="132" fill="#5c3d1e" font-size="15.5" font-weight="800">CAUGHT BY ${esc(by.toUpperCase())} IN ${esc(ms.toUpperCase())}</text>
+        <text x="174" y="166" fill="#15803d" font-size="14" font-weight="800">${esc(ago.toUpperCase())}  |  NO RODENT WAITING RIGHT NOW</text>
+      `, f, 8),
     })),
   };
 }
@@ -1562,6 +1739,7 @@ export async function GET(request) {
   if (anim === 'daily') { const g = buildDailyFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
   if (anim === 'work') { const g = buildWorkFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
   if (anim === 'forage') { const g = buildForageFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'kazoo') { const g = buildKazooFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
   if (anim === 'vault') return renderPng(buildVaultSvg(searchParams));
   if (anim === 'bj') return renderPng(buildBlackjackSvg(searchParams));
   if (anim === 'rodent') return renderPng(buildRodentFallbackSvg(searchParams));
@@ -1597,8 +1775,8 @@ export async function GET(request) {
     name,
     avatarUri: null,
     biasMap,
-    crown: { holder_id: null, holder_name: null, price: 2000 },
-    user: { user_id: uid, wallet: 100, vault: 0, vault_cap: 2500, karma: 0, padlocks: 0, lucky_crumbs: 0, fake_alibis: 0, word_clean_streak: 0, count_clean_streak: 0, burrow_level: 0, bounty: 0, portfolio: {}, total_catches: 0, top_hat: false, bypass_cooldowns: false },
+    crown: { holder_id: null, holder_name: null, price: 8000 },
+    user: { user_id: uid, wallet: 100, vault: 0, vault_cap: 2500, karma: 0, padlocks: 0, decoy_traps: 0, lucky_crumbs: 0, fake_alibis: 0, word_clean_streak: 0, count_clean_streak: 0, burrow_level: 0, bounty: 0, portfolio: {}, total_catches: 0, top_hat: false, bypass_cooldowns: false, pass_level: 0 },
     leaders: [],
   };
 
