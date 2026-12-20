@@ -1,4 +1,4 @@
-// Staff Control Panel API for Eutychus Jr. v8
+// Staff Control Panel API for Eutychus Jr. v9
 // Discord OAuth2 + live role verification, CORS for mikes-fanclub GitHub Pages, and emoji sync.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -309,6 +309,12 @@ export async function GET(request) {
 
     const totalChips = (users || []).reduce((s, u) => s + Number(u.wallet || 0) + Number(u.vault || 0), 0);
     const totalCatches = (users || []).reduce((s, u) => s + Number(u.total_catches || 0), 0);
+    const activeRich = (users || []).filter((u) => Number(u.wallet || 0) + Number(u.vault || 0) > 100);
+    const avgWealth = activeRich.length ? Math.round(totalChips / activeRich.length) : 1000;
+    const cpiTarget = Math.max(500, Number(settings.cpi_target_avg || 2500));
+    const cpiMult = settings.cpi_enabled !== false && avgWealth > cpiTarget
+      ? Math.round(Math.min(3.2, 1.0 + ((avgWealth - cpiTarget) / cpiTarget) * 0.45) * 100) / 100
+      : 1.0;
     const todayKey = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
     const todayBySrc = { earn: 0, shady: 0, catch: 0, crates: 0, market: 0 };
     for (const u of (users || [])) {
@@ -324,7 +330,7 @@ export async function GET(request) {
       ok: true,
       role: auth.role,
       staffUser: { id: auth.user.id, username: auth.user.username, avatar: auth.user.avatar },
-      stats: { members: (users || []).length, totalChips, totalCatches, activeCases: (cases || []).length, todayTotal, todayBySrc },
+      stats: { members: (users || []).length, totalChips, totalCatches, activeCases: (cases || []).length, todayTotal, todayBySrc, avgWealth, cpiMult },
       waitingSpawn,
       crown,
       settings,
@@ -465,12 +471,12 @@ export async function POST(request) {
           body: {
             wallet: 100, vault: 0, vault_cap: 2500, karma: 0, bounty: 0, burrow_level: 0,
             daily_streak: 0, padlocks: 0, lucky_crumbs: 0, fake_alibis: 0,
-            bolt_cutters: 0, loaded_dice: 0, tax_dodges: 0, top_hat: false,
+            decoy_traps: 0, bolt_cutters: 0, loaded_dice: 0, tax_dodges: 0, top_hat: false,
             stinky_until: null, magnet_until: null, ghost_cloak_until: null,
             portfolio: {}, items: {}, squad: [], achievements: [],
             pass_xp: 0, pass_level: 0, pass_claimed: 0,
             total_catches: 0, fastest_catch_ms: null, slowest_catch_ms: null,
-            purchase_counts: {}, daily_earn_log: {}, stats: {},
+            purchase_counts: {}, daily_earn_log: {}, daily_earn_count: {}, stats: {},
             updated_at: new Date().toISOString(),
           },
         }),
@@ -528,6 +534,7 @@ export async function POST(request) {
           image_url: (body.image_url || '').trim() || null,
           ai_prompt: null,
           caption: (body.caption || '').trim(),
+          action_script: (body.action_script || '').trim() || null,
           enabled: body.enabled !== false,
         },
       });
@@ -555,11 +562,32 @@ export async function POST(request) {
           description: (body.description || '').trim(),
           effect_key: body.effect_key.trim(),
           role_id: (body.role_id || '').trim() || null,
+          action_script: (body.action_script || '').trim() || null,
+          restock_qty: Math.max(0, Number(body.restock_qty || 0)),
+          restock_hours: Math.max(0, Number(body.restock_hours || 0)),
           enabled: body.enabled !== false,
           sort_order: Number(body.sort_order || 50),
         },
       });
       return jsonRes(request, { ok: true, msg: `Saved item ${id}` });
+    }
+
+    if (action === 'restock_shop_item') {
+      if (!body.id) return jsonRes(request, { ok: false, error: 'missing id' }, 400);
+      const nextStock = body.stock === -1 ? -1 : Math.max(0, Number(body.stock || 10));
+      await sb(`shop_items?id=eq.${encodeURIComponent(body.id)}`, {
+        method: 'PATCH',
+        body: { stock: nextStock, last_restock_at: new Date().toISOString() },
+      });
+      return jsonRes(request, { ok: true, msg: nextStock < 0 ? `Set ${body.id} to unlimited stock` : `Restocked ${body.id} to ${nextStock}` });
+    }
+
+    if (action === 'save_economy_settings') {
+      const settings = await getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} });
+      settings.cpi_enabled = body.cpi_enabled !== false;
+      settings.cpi_target_avg = Math.max(500, Math.min(50000, Number(body.cpi_target_avg || 2500)));
+      await setMeta('settings', settings);
+      return jsonRes(request, { ok: true, msg: `Saved CPI settings (target avg ${settings.cpi_target_avg})` });
     }
 
     if (action === 'delete_shop_item') {
@@ -595,8 +623,8 @@ export async function POST(request) {
     }
 
     if (action === 'reset_crown') {
-      await setMeta('crown', { holder_id: null, holder_name: null, price: 2000, steals: 0 });
-      return jsonRes(request, { ok: true, msg: 'Crown reset to 2,000 cheese chips' });
+      await setMeta('crown', { holder_id: null, holder_name: null, price: 8000, steals: 0 });
+      return jsonRes(request, { ok: true, msg: 'Crown reset to 8,000 cheese chips' });
     }
 
     if (action === 'announce') {
