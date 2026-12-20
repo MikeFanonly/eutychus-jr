@@ -8,6 +8,8 @@ const SETUP_SECRET = (process.env.JR_SETUP_SECRET || '').trim();
 const CROWN_ROLE_ID = process.env.CROWN_ROLE_ID || '';
 const ADMIN_ROLE_IDS = (process.env.ADMIN_ROLE_IDS || process.env.ADMIN_ROLE_ID || '').split(',').map((s) => s.trim()).filter(Boolean);
 const ENV_CATCH_CHANNEL = process.env.CATCH_CHANNEL_ID || '';
+const PEXELS_API_KEY = (process.env.PEXELS_API_KEY || '').trim();
+const PIXABAY_API_KEY = (process.env.PIXABAY_API_KEY || '').trim();
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY;
 
@@ -170,7 +172,7 @@ const KITCHEN_STEPS = [
 ];
 
 const DIG_REWARDS = [0, 70, 150, 240, 350, 480, 640, 850];
-const BAD_WIKI_RE = /dead|trap|snake|surgery|anatomy|feces|poop|sex|pinky|skull|skeleton|diagram|plague|fetus|nude|hairless|specimen|museum|drawing|cartoon|silhouette|crotte|constrict|map|range|distribution|person|woman|man|girl|boy|child|people|holding|hand|hands|selfie|owner|portrait|logo|icon|flag|coat_of_arms|stamp|coin/i;
+const BAD_WIKI_RE = /dead|trap|snake|surgery|anatomy|feces|poop|sex|pinky|skull|skeleton|diagram|plague|fetus|nude|hairless|specimen|museum|drawing|cartoon|silhouette|crotte|constrict|map|range|distribution|person|woman|man|girl|boy|child|people|holding|held|hand|hands|finger|palm|shoulder|selfie|owner|portrait|logo|icon|flag|coat_of_arms|stamp|coin|painting|engraving|illustration|sketch|statue|plush|toy|taxidermy|dissect|mummy|cage_bar/i;
 
 // ===== 17 SLASH COMMANDS =====
 const COMMANDS = [
@@ -1072,11 +1074,96 @@ function makeBonusPuzzle(speciesId, speciesName, tier) {
   };
 }
 
-// ===== 100% REAL RODENT PHOTO ENGINE (Wikimedia Commons, Zero AI!) =====
-async function fetchWikiPhoto(category, recentUrls = []) {
+// ===== SMART SPECIES-MATCHED PHOTO ENGINE (Multi-URL Pool + Keyword Search + Optional Pexels/Pixabay + Sharp FX!) =====
+const SPECIES_SEARCH = {
+  alley_rat: ['brown rat alley', 'Rattus norvegicus wild'],
+  pantry_mouse: ['house mouse food', 'Mus musculus eating'],
+  cardboard_rat: ['rat cardboard box', 'pet rat box'],
+  tiny_mouse: ['harvest mouse small', 'Micromys minutus'],
+  cheese_thief: ['mouse cheese', 'rat eating cheese'],
+  lab_mouse: ['white mouse albino', 'laboratory mouse white'],
+  hooded_rat: ['hooded rat pet', 'hooded rat'],
+  sleepy_hamster: ['sleeping hamster', 'hamster sleep'],
+  guinea_potato: ['guinea pig eating', 'Cavia porcellus'],
+  dumbo_rat: ['dumbo rat', 'dumbo pet rat'],
+  albino_rat: ['albino rat white', 'white pet rat'],
+  dwarf_hamster: ['roborovski dwarf hamster', 'winter white dwarf hamster'],
+  fancy_mouse: ['fancy mouse pet', 'spotted pet mouse'],
+  chinchilla_fluff: ['chinchilla fluffy', 'Chinchilla lanigera'],
+  gerbil_jumper: ['mongolian gerbil', 'Meriones unguiculatus'],
+  golden_hamster: ['golden syrian hamster', 'Mesocricetus auratus'],
+  wizard_rat: ['pet rat cute', 'fancy rat closeup'],
+  detective_mouse: ['mouse peering curious', 'wood mouse closeup'],
+  acorn_squirrel: ['squirrel eating acorn', 'Sciurus carolinensis nut'],
+  stripe_chipmunk: ['eastern chipmunk striped', 'Tamias striatus'],
+  king_hamster: ['syrian hamster closeup', 'hamster cheeks cute'],
+  shadow_rat: ['black rat dark', 'Rattus rattus'],
+  royal_dormouse: ['hazel dormouse sleeping', 'Muscardinus avellanarius'],
+  capy_lord: ['capybara water relax', 'Hydrochoerus hydrochaeris'],
+  rat_king: ['brown rat closeup', 'fancy rat sitting'],
+  glitch_hamster: ['hamster closeup cute', 'dwarf hamster portrait'],
+};
+
+const SPECIES_FX = {
+  glitch_hamster: 'glitch',
+  wizard_rat: 'wizard',
+  rat_king: 'king',
+  king_hamster: 'king',
+  detective_mouse: 'detective',
+  shadow_rat: 'shadow',
+  golden_hamster: 'golden',
+};
+
+function pickFreshUrl(urls, recentUrls = []) {
+  if (!urls || !urls.length) return null;
+  const recentSet = new Set(recentUrls || []);
+  const fresh = urls.filter((u) => !recentSet.has(u));
+  return pick(fresh.length ? fresh : urls);
+}
+
+async function fetchStockPhoto(query, recentUrls = []) {
+  // Optional Pexels API (activates automatically if PEXELS_API_KEY is set in Vercel)
+  if (PEXELS_API_KEY) {
+    try {
+      const r = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=18&orientation=landscape`, {
+        headers: { Authorization: PEXELS_API_KEY },
+        signal: AbortSignal.timeout(3000),
+      });
+      if (r.ok) {
+        const j = await r.json();
+        const urls = (j.photos || [])
+          .filter((p) => !BAD_WIKI_RE.test(String(p.alt || '')))
+          .map((p) => p.src?.large || p.src?.medium)
+          .filter(Boolean);
+        const hit = pickFreshUrl(urls, recentUrls);
+        if (hit) return hit;
+      }
+    } catch {}
+  }
+  // Optional Pixabay API (activates automatically if PIXABAY_API_KEY is set in Vercel)
+  if (PIXABAY_API_KEY) {
+    try {
+      const r = await fetch(`https://pixabay.com/api/?key=${encodeURIComponent(PIXABAY_API_KEY)}&q=${encodeURIComponent(query)}&image_type=photo&safesearch=true&per_page=20`, {
+        signal: AbortSignal.timeout(3000),
+      });
+      if (r.ok) {
+        const j = await r.json();
+        const urls = (j.hits || [])
+          .filter((h) => !BAD_WIKI_RE.test(String(h.tags || '')))
+          .map((h) => h.webformatURL)
+          .filter(Boolean);
+        const hit = pickFreshUrl(urls, recentUrls);
+        if (hit) return hit;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+async function fetchWikiSearch(query, recentUrls = []) {
   try {
-    const cat = category || 'Category:Pet_rats';
-    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=${encodeURIComponent(cat)}&gcmtype=file&gcmlimit=50&prop=imageinfo&iiprop=url&iiurlwidth=720&format=json`;
+    const q = `${query} filetype:bitmap`;
+    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=35&gsrsearch=${encodeURIComponent(q)}&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=720&format=json`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'EutychusJrDiscordBot/3.0 (https://mikefanonly.github.io/mikes-fanclub/)' },
       signal: AbortSignal.timeout(3500),
@@ -1090,13 +1177,44 @@ async function fetchWikiPhoto(category, recentUrls = []) {
         if (!/\.(jpe?g|png)$/i.test(title)) return false;
         if (BAD_WIKI_RE.test(title)) return false;
         const info = p.imageinfo && p.imageinfo[0];
-        return Boolean(info && (info.thumburl || info.url));
+        if (!info || !(info.thumburl || info.url)) return false;
+        if (info.width && info.height) {
+          if (info.width < 320 || info.height < 220) return false;
+          const ar = info.width / info.height;
+          if (ar < 0.55 || ar > 2.4) return false;
+        }
+        return true;
       })
       .map((p) => p.imageinfo[0].thumburl || p.imageinfo[0].url);
-    if (!clean.length) return null;
-    const recentSet = new Set(recentUrls || []);
-    const fresh = clean.filter((u) => !recentSet.has(u));
-    return pick(fresh.length ? fresh : clean);
+    return pickFreshUrl(clean, recentUrls);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWikiPhoto(category, recentUrls = []) {
+  try {
+    const cat = category || 'Category:Pet_rats';
+    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=${encodeURIComponent(cat)}&gcmtype=file&gcmlimit=50&prop=imageinfo&iiprop=url|size&iiurlwidth=720&format=json`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'EutychusJrDiscordBot/3.0 (https://mikefanonly.github.io/mikes-fanclub/)' },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    const pages = Object.values(json?.query?.pages || {});
+    const clean = pages
+      .filter((p) => {
+        const title = String(p.title || '');
+        if (!/\.(jpe?g|png)$/i.test(title)) return false;
+        if (BAD_WIKI_RE.test(title)) return false;
+        const info = p.imageinfo && p.imageinfo[0];
+        if (!info || !(info.thumburl || info.url)) return false;
+        if (info.width && info.height && (info.width < 320 || info.height < 220)) return false;
+        return true;
+      })
+      .map((p) => p.imageinfo[0].thumburl || p.imageinfo[0].url);
+    return pickFreshUrl(clean, recentUrls);
   } catch {
     return null;
   }
@@ -1116,10 +1234,58 @@ function rollTier(minTier = null) {
 }
 
 async function resolveRodentImage(origin, species, recentUrls = []) {
-  if (species.image_url && /^https?:\/\//i.test(species.image_url)) return species.image_url;
-  const wiki = await fetchWikiPhoto(species.wiki_category || 'Category:Pet_rats', recentUrls);
-  if (wiki) return wiki;
-  return animUrl(origin, { anim: 'rodent', name: species.name, tier: species.tier, cap: species.caption || '' });
+  // 1. Multi-URL Custom Pool (one URL per line in staff.html -> bot rotates through them!)
+  if (species.image_url) {
+    const customPool = String(species.image_url)
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((s) => /^https?:\/\//i.test(s));
+    const chosenCustom = pickFreshUrl(customPool, recentUrls);
+    if (chosenCustom) return { displayUrl: chosenCustom, rawUrl: chosenCustom };
+  }
+
+  // 2. Build tailored search queries (custom non-Category wiki_category text first, then SPECIES_SEARCH, then species name)
+  const rawWikiField = String(species.wiki_category || '').trim();
+  const isWikiCat = /^Category:/i.test(rawWikiField);
+  const queries = [];
+  if (rawWikiField && !isWikiCat) queries.push(rawWikiField);
+  const mapped = SPECIES_SEARCH[String(species.id || '').toLowerCase()];
+  if (Array.isArray(mapped)) queries.push(...mapped);
+  else if (species.name) queries.push(species.name);
+
+  let rawPhoto = null;
+  for (const q of queries) {
+    rawPhoto = await fetchStockPhoto(q, recentUrls);
+    if (rawPhoto) break;
+    rawPhoto = await fetchWikiSearch(q, recentUrls);
+    if (rawPhoto) break;
+  }
+
+  // 3. Fallback to Wikimedia Category if keyword search returned empty
+  if (!rawPhoto) {
+    rawPhoto = await fetchWikiPhoto(isWikiCat ? rawWikiField : 'Category:Pet_rats', recentUrls);
+  }
+
+  // 4. If still nothing, fallback vector card
+  if (!rawPhoto) {
+    const fb = animUrl(origin, { anim: 'rodent', name: species.name, tier: species.tier, cap: species.caption || '' });
+    return { displayUrl: fb, rawUrl: fb };
+  }
+
+  // 5. Auto-apply Sharp real-photo FX for fantasy/special species (Glitch, Wizard, King, Detective, Shadow, Golden)!
+  const fx = SPECIES_FX[String(species.id || '').toLowerCase()];
+  if (fx) {
+    const fxUrl = animUrl(origin, {
+      anim: 'fx',
+      fx,
+      src: rawPhoto,
+      name: species.name,
+      tier: species.tier,
+    });
+    return { displayUrl: fxUrl, rawUrl: rawPhoto };
+  }
+
+  return { displayUrl: rawPhoto, rawUrl: rawPhoto };
 }
 
 async function spawnWildRodent(origin, channelId, { forceTier = null, forceSpeciesId = null } = {}) {
@@ -1139,7 +1305,7 @@ async function spawnWildRodent(origin, channelId, { forceTier = null, forceSpeci
 
   const recentImgs = Array.isArray(settings.recent_imgs) ? settings.recent_imgs : [];
   const tierMeta = TIER_WEIGHTS.find((t) => t.tier === chosen.tier) || TIER_WEIGHTS[0];
-  const imgUrl = await resolveRodentImage(origin, chosen, recentImgs);
+  const { displayUrl: imgUrl, rawUrl } = await resolveRodentImage(origin, chosen, recentImgs);
   const spawnId = shortId();
   const realIdx = rand(0, 2);
   const decoys = ['Shoo', 'Poke', 'Ignore', 'Sneeze'].sort(() => Math.random() - 0.5).slice(0, 2);
@@ -1169,7 +1335,7 @@ async function spawnWildRodent(origin, channelId, { forceTier = null, forceSpeci
   const msg = await res.json();
   if (!res.ok) throw new Error(`discord ${res.status}: ${msg?.message || 'failed to post spawn'}`);
 
-  const nextRecent = [imgUrl, ...recentImgs.filter((u) => u !== imgUrl)].slice(0, 12);
+  const nextRecent = [rawUrl, ...recentImgs.filter((u) => u !== rawUrl)].slice(0, 12);
   const minM = Math.max(5, Number(settings.spawn_min_mins || 12));
   const maxM = Math.max(minM, Number(settings.spawn_max_mins || 15));
   settings.recent_imgs = nextRecent;
