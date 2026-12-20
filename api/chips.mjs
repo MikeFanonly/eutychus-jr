@@ -1724,10 +1724,190 @@ function buildLastCardFrames(sp) {
   };
 }
 
+
+// ===== REAL PHOTO COMPOSITE FX ENGINE (?anim=fx&fx=glitch|wizard|king|detective|shadow|golden&src=...) =====
+function wizardHat3D(cx, cy, s = 1) {
+  return `<g transform="translate(${cx},${cy}) scale(${s})">
+    <ellipse cx="0" cy="22" rx="46" ry="12" fill="#312e81" stroke="#a855f7" stroke-width="2.5"/>
+    <path d="M-28,20 L-6,-42 C-2,-52 10,-50 18,-36 L28,20 Z" fill="#4c1d95" stroke="#c084fc" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M-27,15 Q0,23 27,15 L28,21 Q0,29 -28,21 Z" fill="#ffb703"/>
+    ${sparkle(-4, -14, 7, '#ffe066', 0.95)}
+    ${sparkle(10, 2, 5, '#e9d5ff', 0.9)}
+    ${sparkle(-14, 5, 4.5, '#38bdf8', 0.85)}
+  </g>`;
+}
+
+function magnifyingGlass3D(cx, cy, s = 1) {
+  return `<g transform="translate(${cx},${cy}) scale(${s})">
+    <line x1="16" y1="16" x2="40" y2="40" stroke="#78350f" stroke-width="10" stroke-linecap="round"/>
+    <line x1="16" y1="16" x2="39" y2="39" stroke="#d97706" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="0" cy="0" r="24" fill="#38bdf8" fill-opacity="0.16" stroke="#fbbf24" stroke-width="5"/>
+    <path d="M-12,-10 A16,16 0 0,1 6,-15" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+  </g>`;
+}
+
+async function renderPhotoFx(sp) {
+  const W = 720, H = 480;
+  const src = (sp.get('src') || '').trim();
+  const fx = (sp.get('fx') || 'golden').toLowerCase();
+  const name = (sp.get('name') || 'Wild Rodent').slice(0, 26);
+  const tier = (sp.get('tier') || 'rare').toUpperCase();
+
+  if (!src || !/^https?:\/\//i.test(src)) {
+    return renderPng(buildRodentFallbackSvg(sp));
+  }
+
+  try {
+    const [sharpMod, fonts, imgRes] = await Promise.all([
+      import('sharp'),
+      loadFonts(),
+      fetch(src, {
+        headers: { 'User-Agent': 'EutychusJrDiscordBot/3.0 (https://mikefanonly.github.io/mikes-fanclub/)' },
+        signal: AbortSignal.timeout(4000),
+      }),
+    ]);
+    if (!imgRes.ok) return renderPng(buildRodentFallbackSvg(sp));
+    const rawIn = Buffer.from(await imgRes.arrayBuffer());
+    const sharp = sharpMod.default || sharpMod;
+
+    // Smart crop centered on the rodent subject
+    let base = sharp(rawIn).resize(W, H, { fit: 'cover', position: 'attention' });
+
+    if (fx === 'glitch') {
+      // True pixel-level RGB chromatic aberration + glitch horizontal slices!
+      const { data } = await base.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      const out = Buffer.from(data);
+      const shift = 11;
+      const slices = [
+        { y0: 54, y1: 86, dx: 24 },
+        { y0: 170, y1: 192, dx: -28 },
+        { y0: 300, y1: 326, dx: 20 },
+        { y0: 410, y1: 428, dx: -18 },
+      ];
+      for (let y = 0; y < H; y++) {
+        let sliceDx = 0;
+        for (const sl of slices) if (y >= sl.y0 && y < sl.y1) { sliceDx = sl.dx; break; }
+        const scanDark = (y % 4 === 0) ? 0.78 : 1.0;
+        for (let x = 0; x < W; x++) {
+          const sx = clamp(x + sliceDx, 0, W - 1);
+          const rx = clamp(sx + shift, 0, W - 1);
+          const bx = clamp(sx - shift, 0, W - 1);
+          const dst = (y * W + x) * 4;
+          out[dst] = Math.round(data[(y * W + rx) * 4] * scanDark);
+          out[dst + 1] = Math.round(data[(y * W + sx) * 4 + 1] * scanDark);
+          out[dst + 2] = Math.round(data[(y * W + bx) * 4 + 2] * scanDark);
+          out[dst + 3] = 255;
+        }
+      }
+      base = sharp(out, { raw: { width: W, height: H, channels: 4 } });
+    } else if (fx === 'detective') {
+      base = base.modulate({ saturation: 0.35, brightness: 0.92 }).tint({ r: 224, g: 196, b: 152 });
+    } else if (fx === 'shadow') {
+      base = base.modulate({ saturation: 0.45, brightness: 0.68 }).linear(1.25, -18);
+    } else if (fx === 'wizard') {
+      base = base.modulate({ saturation: 1.15, brightness: 0.88 }).tint({ r: 215, g: 195, b: 255 });
+    } else if (fx === 'golden' || fx === 'king') {
+      base = base.modulate({ saturation: 1.18, brightness: 1.04 });
+    }
+
+    // Build crisp vector overlay SVG matched to each FX
+    let overlayInner = '';
+    let borderCol = '#ffb703';
+    if (fx === 'glitch') {
+      borderCol = '#06b6d4';
+      overlayInner = `
+        <rect x="0" y="64" width="210" height="6" fill="#06b6d4" opacity="0.65"/>
+        <rect x="490" y="182" width="230" height="5" fill="#f43f5e" opacity="0.65"/>
+        <rect x="110" y="314" width="180" height="4" fill="#38bdf8" opacity="0.55"/>
+        <rect x="20" y="18" width="166" height="28" rx="8" fill="#090d16" fill-opacity="0.86" stroke="#06b6d4" stroke-width="2"/>
+        <text x="34" y="37" fill="#22d3ee" font-size="13" font-weight="800" letter-spacing="1.2">SIGNAL CORRUPT</text>
+      `;
+    } else if (fx === 'king') {
+      borderCol = '#ffb703';
+      overlayInner = `
+        <radialGradient id="fxVig" cx="50%" cy="50%" r="65%">
+          <stop offset="55%" stop-color="#000000" stop-opacity="0"/>
+          <stop offset="100%" stop-color="#1a1004" stop-opacity="0.68"/>
+        </radialGradient>
+        <rect width="${W}" height="${H}" fill="url(#fxVig)"/>
+        ${crown3D(W / 2, 58, 1.35)}
+        ${sparkle(96, 78, 13, '#ffe066', 0.92)}
+        ${sparkle(W - 92, 92, 11, '#fff3b0', 0.88)}
+        ${sparkle(136, H - 72, 9, '#ffb703', 0.85)}
+        ${sparkle(W - 124, H - 84, 12, '#ffe066', 0.9)}
+      `;
+    } else if (fx === 'wizard') {
+      borderCol = '#a855f7';
+      overlayInner = `
+        <radialGradient id="fxVig" cx="50%" cy="50%" r="68%">
+          <stop offset="52%" stop-color="#000000" stop-opacity="0"/>
+          <stop offset="100%" stop-color="#1e1038" stop-opacity="0.72"/>
+        </radialGradient>
+        <rect width="${W}" height="${H}" fill="url(#fxVig)"/>
+        ${wizardHat3D(W / 2, 68, 1.05)}
+        ${sparkle(84, 110, 12, '#c084fc', 0.95)}
+        ${sparkle(W - 88, 134, 10, '#ffe066', 0.9)}
+        ${sparkle(116, H - 86, 9, '#38bdf8', 0.85)}
+        ${sparkle(W - 108, H - 74, 11, '#e9d5ff', 0.9)}
+      `;
+    } else if (fx === 'detective') {
+      borderCol = '#d97706';
+      overlayInner = `
+        <radialGradient id="fxVig" cx="50%" cy="50%" r="66%">
+          <stop offset="48%" stop-color="#000000" stop-opacity="0"/>
+          <stop offset="100%" stop-color="#140c06" stop-opacity="0.78"/>
+        </radialGradient>
+        <rect width="${W}" height="${H}" fill="url(#fxVig)"/>
+        ${magnifyingGlass3D(W - 82, H - 84, 1.05)}
+        <rect x="20" y="18" width="154" height="28" rx="8" fill="#171009" fill-opacity="0.86" stroke="#d97706" stroke-width="1.8"/>
+        <text x="34" y="37" fill="#fde68a" font-size="12.5" font-weight="800" letter-spacing="1.1">CASE FILE #007</text>
+      `;
+    } else if (fx === 'shadow') {
+      borderCol = '#9333ea';
+      overlayInner = `
+        <radialGradient id="fxVig" cx="50%" cy="50%" r="62%">
+          <stop offset="40%" stop-color="#000000" stop-opacity="0"/>
+          <stop offset="100%" stop-color="#09040f" stop-opacity="0.86"/>
+        </radialGradient>
+        <rect width="${W}" height="${H}" fill="url(#fxVig)"/>
+        ${sparkle(84, 72, 10, '#c084fc', 0.8)}
+        ${sparkle(W - 84, H - 76, 11, '#f43f5e', 0.8)}
+      `;
+    } else {
+      borderCol = '#ffb703';
+      overlayInner = `
+        <polygon points="80,0 185,0 60,${H} -45,${H}" fill="#ffe066" opacity="0.14"/>
+        ${sparkle(94, 76, 12, '#fff3b0', 0.92)}
+        ${sparkle(W - 88, 94, 11, '#ffe066', 0.9)}
+        ${sparkle(W - 110, H - 72, 10, '#ffb703', 0.85)}
+      `;
+    }
+
+    const overlaySvg = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
+      <defs>${SHARED_DEFS}</defs>
+      ${overlayInner}
+      <rect x="4" y="4" width="${W - 8}" height="${H - 8}" rx="18" fill="none" stroke="${borderCol}" stroke-width="5"/>
+      <rect x="18" y="${H - 46}" width="${Math.min(340, name.length * 10 + 96)}" height="30" rx="10" fill="#120d09" fill-opacity="0.82" stroke="${borderCol}" stroke-width="1.5"/>
+      <text x="32" y="${H - 26}" fill="#ffe066" font-size="13.5" font-weight="800">${esc(name.toUpperCase())}  |  ${esc(tier)}</text>
+    </svg>`;
+
+    const overlayPng = await sharp(Buffer.from(applyTypography(overlaySvg, fonts))).png().toBuffer();
+    const finalPng = await base.composite([{ input: overlayPng, top: 0, left: 0 }]).png({ compressionLevel: 7 }).toBuffer();
+
+    return new Response(finalPng, {
+      status: 200,
+      headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' },
+    });
+  } catch {
+    return renderPng(buildRodentFallbackSvg(sp));
+  }
+}
+
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const anim = (searchParams.get('anim') || '').toLowerCase();
 
+  if (anim === 'fx') return renderPhotoFx(searchParams);
   if (anim === 'roulette') { const g = buildRouletteFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
   if (anim === 'scratch') return renderPng(buildScratchSvg(searchParams));
   if (anim === 'slots') { const g = buildSlotsFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
