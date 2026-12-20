@@ -16,10 +16,38 @@ const PASS_XP_PER_LVL = 550;
 
 const BURROWS = [
   { level: 0, name: 'Cardboard Box', price: 0, daily: 0 },
-  { level: 1, name: 'Sewer Pipe', price: 3000, daily: 140 },
-  { level: 2, name: 'Pantry Loft', price: 9000, daily: 300 },
-  { level: 3, name: 'Cheese Penthouse', price: 22000, daily: 580 },
+  { level: 1, name: 'Sewer Pipe', price: 8500, daily: 220 },
+  { level: 2, name: 'Pantry Loft', price: 24000, daily: 460 },
+  { level: 3, name: 'Cheese Penthouse', price: 65000, daily: 900 },
 ];
+
+const PASS_TITLES = [
+  'Crumb Scavenger',
+  'Tunnel Scout',
+  'Pantry Runner',
+  'Cheddar Smuggler',
+  'Vault Breaker',
+  'Burrow Baron',
+  'Rat Kingpin',
+];
+
+function xpNeededForLevel(lvl) {
+  return 250 + Math.max(0, Number(lvl || 0)) * 100;
+}
+
+function computePassState(totalXp) {
+  let rem = Math.max(0, Math.floor(Number(totalXp || 0)));
+  let level = 0;
+  while (rem >= xpNeededForLevel(level)) {
+    rem -= xpNeededForLevel(level);
+    level++;
+    if (level >= 100) break;
+  }
+  const need = xpNeededForLevel(level);
+  const titleIdx = Math.min(PASS_TITLES.length - 1, Math.floor(level / 3));
+  const passiveMult = 1 + Math.min(0.20, Math.floor(level / 3) * 0.02);
+  return { level, inLvl: rem, need, title: PASS_TITLES[titleIdx], passiveMult };
+}
 
 const STOCKS = [
   { id: 'crumb', name: 'Crumb Coin', base: 120, vol: 0.24 },
@@ -76,9 +104,9 @@ const USABLE_ITEMS = {
   golden_crate: { name: 'Golden Hamster Crate', desc: 'guaranteed Epic, Mythic, or Legendary rodent' },
   scratch_pack: { name: 'Lucky Scratch Pack', desc: '6-tile scratch card with rodents and cheese chips' },
   espresso_shot: { name: 'Burrow Espresso', desc: 'clears all your game cooldowns once' },
-  moldy_sock: { name: 'Moldy Sock', desc: 'gives you a STINKY badge on /chips for 1 hour' },
-  rat_kazoo: { name: 'Golden Rat Kazoo', desc: 'loud ceremonial honk in chat' },
-  fake_wheel: { name: 'Cardboard Wheel', desc: 'inspect your totally real cheddar wheel' },
+  moldy_sock: { name: 'Moldy Sock', desc: '2h STINKY badge + 50% chance robbers gag and flee' },
+  rat_kazoo: { name: 'Golden Rat Kazoo', desc: '45% chance to attract a wild rodent, else startles +250-550 CC' },
+  fake_wheel: { name: 'Cardboard Wheel', desc: 'arms a Decoy Trap: next robber steals cardboard instead of chips' },
 };
 
 const ACHIEVEMENTS = [
@@ -552,12 +580,19 @@ function makeAchPopupContainers(origin, uid, uname, unlockedList, passInfo) {
     });
   }
   if (passInfo && passInfo.gained > 0) {
-    const inLvl = passInfo.xp % PASS_XP_PER_LVL;
     extras.push({
       type: 12,
       items: [{
         media: {
-          url: animUrl(origin, { anim: 'passcard', lvl: String(passInfo.level), xp: String(inLvl), max: String(PASS_XP_PER_LVL), add: String(passInfo.gained), r: passInfo.reason, up: passInfo.leveledUp ? '1' : '0' }),
+          url: animUrl(origin, {
+            anim: 'passcard',
+            lvl: String(passInfo.level),
+            xp: String(passInfo.inLvl),
+            max: String(passInfo.need),
+            add: String(passInfo.gained),
+            r: passInfo.reason,
+            up: passInfo.leveledUp ? '1' : '0',
+          }),
         },
       }],
     });
@@ -743,8 +778,166 @@ async function getRolePerks(ix) {
   };
 }
 
-// Award Achievements + Rat Pass XP cleanly in one DB write!
-async function grantProgress(uid, user, { achIds = [], passXp = 0, passReason = '', statBump = {} } = {}) {
+// ===== REAL-WORLD MACROECONOMIC ENGINE (Server CPI + Luxury Bracket + Anti-Farm Fatigue) =====
+async function getEconomyIndex() {
+  const hit = cacheGet('econ_index');
+  if (hit) return hit;
+  try {
+    const [settings, rows] = await Promise.all([
+      getMeta('settings', { cpi_enabled: true, cpi_target_avg: 2500 }, 30000),
+      sb('economy_users?select=wallet,vault&limit=200'),
+    ]);
+    const list = rows || [];
+    const active = list.filter((r) => Number(r.wallet || 0) + Number(r.vault || 0) > 100);
+    const totalM2 = list.reduce((s, r) => s + Number(r.wallet || 0) + Number(r.vault || 0), 0);
+    const avgWealth = active.length ? Math.round(totalM2 / active.length) : 1000;
+    const target = Math.max(500, Number(settings.cpi_target_avg || 2500));
+    let cpi = 1.0;
+    if (settings.cpi_enabled !== false && avgWealth > target) {
+      cpi = Math.min(3.2, 1.0 + ((avgWealth - target) / target) * 0.45);
+    }
+    cpi = Math.round(cpi * 100) / 100;
+    return cacheSet('econ_index', { cpi, totalM2, avgWealth, activeCount: active.length }, 60000);
+  } catch {
+    return { cpi: 1.0, totalM2: 0, avgWealth: 1000, activeCount: 1 };
+  }
+}
+
+function calcDynamicPrice(basePrice, user, itemId, econ) {
+  const base = Math.max(10, Number(basePrice || 0));
+  const cpi = Number(econ?.cpi || 1.0);
+  const netWorth = Number(user.wallet || 0) + Number(user.vault || 0);
+  const luxury = netWorth > 15000 ? 1.35 : netWorth > 6000 ? 1.20 : netWorth > 2500 ? 1.10 : 1.0;
+  const pCounts = user.purchase_counts && typeof user.purchase_counts === 'object' ? user.purchase_counts : {};
+  const bought = Number(pCounts[itemId] || 0);
+  const scarcity = Math.pow(1.22, Math.min(bought, 15));
+  return Math.round(base * cpi * luxury * scarcity);
+}
+
+function fatigueInfo(user) {
+  const day = todayKey();
+  const map = user.daily_earn_count && typeof user.daily_earn_count === 'object' ? user.daily_earn_count : {};
+  const count = Number(map[day] || 0);
+  const mult = count < 4 ? 1.0 : count < 8 ? 0.78 : 0.55;
+  return { count, mult };
+}
+
+function bumpFatiguePatch(user) {
+  const day = todayKey();
+  const map = user.daily_earn_count && typeof user.daily_earn_count === 'object' ? { ...user.daily_earn_count } : {};
+  map[day] = Number(map[day] || 0) + 1;
+  const keys = Object.keys(map).sort();
+  while (keys.length > 5) delete map[keys.shift()];
+  user.daily_earn_count = map;
+  return { daily_earn_count: map };
+}
+
+// ===== BURROWSCRIPT: SAFE PROGRAMMABLE CODE SLOT ENGINE FOR SHOP ITEMS & RODENTS =====
+// Supported commands (one per line):
+//   give_chips 250          or  give_chips 200..500
+//   take_chips 150
+//   give_xp 120
+//   give_item mystery_crate 1
+//   add_buff magnet 6h      (magnet | stinky | cloak | decoy)
+//   clear_cooldowns
+//   spawn_rodent rare       (optional tier or random)
+//   chance 40% -> <any command above>
+//   say "{user} unleashed the golden cheddar!"
+function parseDurationMs(str) {
+  const m = String(str || '1h').trim().toLowerCase().match(/^(\d+)(m|h|d)$/);
+  if (!m) return 3600e3;
+  const v = Number(m[1]);
+  return m[2] === 'm' ? v * 60e3 : m[2] === 'd' ? v * 86400e3 : v * 3600e3;
+}
+
+function parseRandNum(tok) {
+  const s = String(tok || '0').trim();
+  if (s.includes('..')) {
+    const [a, b] = s.split('..').map((x) => parseInt(x, 10) || 0);
+    return rand(Math.min(a, b), Math.max(a, b));
+  }
+  return parseInt(s, 10) || 0;
+}
+
+async function runBurrowScript(script, { origin, uid, uname, channelId }) {
+  if (!script || !String(script).trim()) return { notes: [], spawned: false };
+  const lines = String(script).split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && !l.startsWith('//'));
+  if (!lines.length) return { notes: [], spawned: false };
+
+  const user = await getUser(uid, uname);
+  const patch = {};
+  let wallet = Number(user.wallet || 0);
+  let xpAdd = 0;
+  let spawned = false;
+  const bag = user.items && typeof user.items === 'object' ? { ...user.items } : {};
+  let bagDirty = false;
+  const notes = [];
+
+  for (const rawLine of lines.slice(0, 12)) {
+    let line = rawLine;
+    const chMatch = line.match(/^chance\s+(\d+(?:\.\d+)?)%\s*->\s*(.+)$/i);
+    if (chMatch) {
+      const pct = parseFloat(chMatch[1]);
+      if (Math.random() * 100 > pct) continue;
+      line = chMatch[2].trim();
+    }
+
+    const sayMatch = line.match(/^say\s+["']?(.+?)["']?$/i);
+    if (sayMatch) {
+      notes.push(sayMatch[1].replace(/\{user\}/gi, uname || 'member'));
+      continue;
+    }
+
+    const tokens = line.split(/\s+/);
+    const cmd = (tokens[0] || '').toLowerCase();
+
+    if (cmd === 'give_chips') {
+      const amt = Math.max(0, Math.min(50000, parseRandNum(tokens[1])));
+      if (amt > 0) { wallet += amt; patch.wallet = wallet; notes.push(`+${chips(amt)}`); }
+    } else if (cmd === 'take_chips') {
+      const amt = Math.max(0, parseRandNum(tokens[1]));
+      const taken = Math.min(wallet, amt);
+      if (taken > 0) { wallet -= taken; patch.wallet = wallet; notes.push(`-${chips(taken)}`); }
+    } else if (cmd === 'give_xp') {
+      const amt = Math.max(0, Math.min(2000, parseRandNum(tokens[1])));
+      if (amt > 0) { xpAdd += amt; notes.push(`+${amt} Rat Pass XP`); }
+    } else if (cmd === 'give_item') {
+      const ik = (tokens[1] || '').toLowerCase().replace(/[^a-z0-9_]/g, '');
+      const qty = Math.max(1, Math.min(10, parseRandNum(tokens[2] || '1')));
+      if (ik) { bag[ik] = Number(bag[ik] || 0) + qty; bagDirty = true; notes.push(`+${qty}x ${USABLE_ITEMS[ik]?.name || ik}`); }
+    } else if (cmd === 'add_buff') {
+      const b = (tokens[1] || '').toLowerCase();
+      const dur = parseDurationMs(tokens[2] || '2h');
+      const until = new Date(Date.now() + dur).toISOString();
+      if (b === 'magnet') { patch.magnet_until = until; notes.push(`Cheese Magnet active (${tokens[2] || '2h'})`); }
+      else if (b === 'stinky') { patch.stinky_until = until; notes.push(`Stinky Aura active (${tokens[2] || '2h'})`); }
+      else if (b === 'cloak') { patch.ghost_cloak_until = until; notes.push(`Ghost Cloak active (${tokens[2] || '24h'})`); }
+      else if (b === 'decoy') { patch.decoy_traps = Number(user.decoy_traps || 0) + Math.max(1, parseRandNum(tokens[2] || '1')); notes.push('Armed Decoy Trap'); }
+    } else if (cmd === 'clear_cooldowns') {
+      Object.assign(patch, { cd_daily: null, cd_burrow: null, cd_work: null, cd_forage: null, cd_skill: null, cd_fun: null, cd_expedition: null, cd_crime: null, cd_rob: null, cd_heist: null, cd_casino: null, cd_dark: null });
+      notes.push('All cooldowns cleared');
+    } else if (cmd === 'spawn_rodent') {
+      const arg = (tokens[1] || '').toLowerCase();
+      const settings = await getMeta('settings', { catch_channel_id: '' });
+      const ch = settings.catch_channel_id || ENV_CATCH_CHANNEL || channelId;
+      if (ch) {
+        const isTier = TIER_WEIGHTS.some((t) => t.tier === arg);
+        await spawnWildRodent(origin, ch, { forceTier: isTier ? arg : null, forceSpeciesId: arg && !isTier ? arg : null }).catch(() => {});
+        spawned = true;
+        notes.push(`Dropped a wild rodent in <#${ch}>!`);
+      }
+    }
+  }
+
+  if (bagDirty) patch.items = bag;
+  if (Object.keys(patch).length) await saveUser(uid, patch);
+  if (xpAdd > 0) await grantProgress(uid, null, { passXp: xpAdd, passReason: 'Custom Action Bonus' });
+  return { notes, spawned };
+}
+
+// Award Achievements + Scaling Rat Pass XP atomically (always reads fresh user when needed so XP NEVER desyncs!)
+async function grantProgress(uid, maybeUser, { achIds = [], passXp = 0, passReason = '', statBump = {}, fresh = false } = {}) {
+  const user = (!maybeUser || fresh) ? await getUser(uid) : maybeUser;
   const ach = new Set(Array.isArray(user.achievements) ? user.achievements : []);
   const unlocked = [];
   for (const id of achIds) {
@@ -754,25 +947,33 @@ async function grantProgress(uid, user, { achIds = [], passXp = 0, passReason = 
       if (meta) unlocked.push(meta);
     }
   }
-  let xpGain = passXp + (unlocked.length ? 260 * unlocked.length : 0);
+  const xpGain = passXp + (unlocked.length ? 200 * unlocked.length : 0);
   const oldXp = Number(user.pass_xp || 0);
-  const oldLvl = Number(user.pass_level || 0);
+  const oldState = computePassState(oldXp);
   const newXp = oldXp + xpGain;
-  const newLvl = Math.floor(newXp / PASS_XP_PER_LVL);
+  const newState = computePassState(newXp);
 
   const stats = user.stats && typeof user.stats === 'object' ? { ...user.stats } : {};
   for (const [k, v] of Object.entries(statBump)) stats[k] = Number(stats[k] || 0) + Number(v || 0);
 
   if (unlocked.length || xpGain > 0 || Object.keys(statBump).length) {
-    await saveUser(uid, { achievements: [...ach], pass_xp: newXp, pass_level: newLvl, stats });
+    await saveUser(uid, { achievements: [...ach], pass_xp: newXp, pass_level: newState.level, stats });
     user.achievements = [...ach];
     user.pass_xp = newXp;
-    user.pass_level = newLvl;
+    user.pass_level = newState.level;
     user.stats = stats;
   }
 
   const passInfo = xpGain > 0
-    ? { xp: newXp, level: newLvl, gained: xpGain, leveledUp: newLvl > oldLvl, reason: passReason || (unlocked.length ? 'Get any of the /inventory achievements' : 'Quest progress') }
+    ? {
+        xp: newXp,
+        level: newState.level,
+        inLvl: newState.inLvl,
+        need: newState.need,
+        gained: xpGain,
+        leveledUp: newState.level > oldState.level,
+        reason: passReason || (unlocked.length ? 'Unlocked a new badge' : 'Quest progress'),
+      }
     : null;
   return { unlocked, passInfo };
 }
@@ -1073,10 +1274,15 @@ async function grantRodentToUser(uid, uname, species, { catchMs = null, imageUrl
   if (species.id === 'glitch_hamster') achIds.push('timeline_glitch');
   if (newWallet + Number(user.vault || 0) >= 10000) achIds.push('rich_10k');
 
-  const xpGain = ['legendary', 'secret'].includes(species.tier) ? 240 : ['epic', 'mythic'].includes(species.tier) ? 140 : 75;
-  const prog = await grantProgress(uid, user, { achIds, passXp: xpGain, passReason: `Caught ${species.name}` });
+  const xpGain = ['legendary', 'secret'].includes(species.tier) ? 220 : ['epic', 'mythic'].includes(species.tier) ? 130 : 65;
+  const prog = await grantProgress(uid, user, { achIds, passXp: xpGain, passReason: `Caught ${species.name}`, fresh: true });
+  let scriptNotes = [];
+  if (species.action_script) {
+    const sr = await runBurrowScript(species.action_script, { origin: 'https://eutychus-jr.vercel.app', uid, uname, channelId: null }).catch(() => ({ notes: [] }));
+    scriptNotes = sr.notes || [];
+  }
 
-  return { isNew, bonus, totalCatches, newWallet, unlocked: prog.unlocked, passInfo: prog.passInfo };
+  return { isNew, bonus, totalCatches, newWallet, unlocked: prog.unlocked, passInfo: prog.passInfo, scriptNotes };
 }
 
 // ===== CAT-BOT-STYLE UNIFIED PROFILE HUB (/inventory, /zoo, /pass, /stats) =====
@@ -1113,7 +1319,8 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
   const crateCount = Number(bag.mystery_crate || 0) + Number(bag.golden_crate || 0) + Number(bag.scratch_pack || 0);
   const rainCount = Number(bag.cheese_lure || 0) + Number(bag.rodent_rain || 0);
   const passXp = Number(user.pass_xp || 0);
-  const passLvl = Math.floor(passXp / PASS_XP_PER_LVL);
+  const pState = computePassState(passXp);
+  const passLvl = pState.level;
   const passClaimed = Number(user.pass_claimed || 0);
   const unclaimed = Math.max(0, passLvl - passClaimed);
 
@@ -1124,15 +1331,21 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
     return b;
   };
 
-  // Compact 1-row mobile buttons (never wrap or truncate!)
-  const topRow = {
+  // Clean 2-row 3x2 mobile grid so ZERO labels ever get cut off with "..."!
+  const topRow1 = {
     type: 1,
     components: [
       mkBtn('Zoo', `iv:${viewerId}:${targetId}:zoo:0:tab`, safeTab === 'zoo', 'mf_common'),
       mkBtn('Pass', `iv:${viewerId}:${targetId}:pass:0:tab`, safeTab === 'pass', 'mf_pass'),
       mkBtn('Badges', `iv:${viewerId}:${targetId}:ach:0:tab`, safeTab === 'ach', 'mf_trophy'),
+    ],
+  };
+  const topRow2 = {
+    type: 1,
+    components: [
       mkBtn('Items', `iv:${viewerId}:${targetId}:items:0:tab`, safeTab === 'items', 'mf_crate'),
       mkBtn('Stats', `iv:${viewerId}:${targetId}:stats:0:tab`, safeTab === 'stats', 'mf_stats'),
+      { type: 2, style: 2, label: 'Refresh', custom_id: `iv:${viewerId}:${targetId}:${safeTab}:${page}:ref` },
     ],
   };
 
@@ -1140,9 +1353,7 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
   const containerKids = [];
   if (notice) containerKids.push({ type: 10, content: `> ${notice}` });
 
-  const bottomBtns = [
-    { type: 2, style: 1, label: 'Refresh', custom_id: `iv:${viewerId}:${targetId}:${safeTab}:${page}:ref` },
-  ];
+  const bottomBtns = [];
 
   if (safeTab === 'zoo') {
     const ownedSpecies = [...(allSpecies || [])]
@@ -1197,36 +1408,31 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
       );
     }
   } else if (safeTab === 'pass') {
-    const inLvl = passXp % PASS_XP_PER_LVL;
     const nextLvl = passClaimed + 1;
     const rewardDesc = (lvl) => {
-      if (lvl % 5 === 0) return '1 Golden Hamster Crate + 600 CC';
-      if (lvl % 3 === 0) return '1 Lucky Scratch Pack + 400 CC';
-      if (lvl % 2 === 0) return '1 Burrow Crate + 300 CC';
-      return '1 Cheese Lure + 350 CC';
+      if (lvl % 5 === 0) return 'Golden Crate + 800 CC';
+      if (lvl % 3 === 0) return 'Scratch Pack + 500 CC';
+      if (lvl % 2 === 0) return 'Burrow Crate + 400 CC';
+      return 'Cheese Lure + 400 CC';
     };
     bannerUrl = animUrl(origin, {
       anim: 'inv', tab: 'pass', n: user.username || 'member',
-      lvl: String(passLvl), xp: String(inLvl), max: String(PASS_XP_PER_LVL),
-      uncl: String(unclaimed), nxt: rewardDesc(nextLvl),
+      lvl: String(passLvl), xp: String(pState.inLvl), max: String(pState.need),
+      uncl: String(unclaimed), ttl: pState.title, nxt: rewardDesc(nextLvl),
     });
     const passText = [
+      `Passive skill: **@${pState.title}** (+${Math.round((pState.passiveMult - 1) * 100)}% passive bonus on /earn)`,
       unclaimed > 0
-        ? `You have **${unclaimed} unclaimed Rat Pass reward${unclaimed > 1 ? 's' : ''}** ready to grab!`
-        : 'Catch wild rodents, solve bonus puzzles, unlock badges, and play games to level up.',
+        ? `You have **${unclaimed} unclaimed Rat Pass reward${unclaimed > 1 ? 's' : ''}** ready!`
+        : `Need **${num(pState.need - pState.inLvl)} more XP** to hit Level ${passLvl + 1}.`,
       '',
-      '**How to earn XP:**',
-      '• Catch a wild rodent: **+75 to +240 XP**',
-      '• Solve a Catch Bonus Puzzle: **+180 XP**',
-      '• Unlock any badge: **+260 XP**',
-      '• Win `/earn` or `/shady` games: **+40 to +90 XP**',
-      '• Open a crate or scratch pack: **+90 XP**',
+      '**XP Sources:** Catch **+65..220** | Bonus Puzzle **+180** | Badge **+200** | Games **+40..90** | Packs **+90**',
     ].join('\n');
     containerKids.push({ type: 10, content: passText });
     if (isOwner && unclaimed > 0) {
       containerKids.push({
         type: 1,
-        components: [{ type: 2, style: 3, label: `Claim Level ${nextLvl} Reward`, custom_id: `pclaim:${targetId}` }],
+        components: [{ type: 2, style: 3, label: `Claim Lvl ${nextLvl}`, custom_id: `pclaim:${targetId}` }],
       });
     }
   } else if (safeTab === 'ach') {
@@ -1260,9 +1466,12 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
     const otherT = Number(dayLog.crates || 0) + Number(dayLog.market || 0);
     const todayTotal = earnT + shadyT + catchT + otherT;
 
+    const econ = await getEconomyIndex();
+    const fat = fatigueInfo(user);
     bannerUrl = animUrl(origin, {
       anim: 'inv', tab: 'stats', n: user.username || 'member', dark: darkFlag,
       td: String(todayTotal), et: String(earnT), st: String(shadyT), ct: String(catchT), ot: String(otherT),
+      cpi: `${econ.cpi.toFixed(2)}x`,
     });
 
     const stLines = [
@@ -1271,7 +1480,7 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
       `• Fastest catch: **${fmtMs(user.fastest_catch_ms)}** | Slowest: **${fmtMs(user.slowest_catch_ms)}**`,
       `• Bonus puzzles solved: **${num(stats.bonus_wins || 0)}** | Packs opened: **${num(stats.packs_opened || 0)}**`,
       `• Roulette wins: **${num(stats.roulette_wins || 0)}** | Casino spins: **${num(stats.casino_plays || 0)}** | Duels won: **${num(stats.duel_wins || 0)}**`,
-      `• Shop buys: **${num(stats.buys || 0)}** | Karma: **${user.karma || 0}** | Daily streak: **${user.daily_streak || 0}/7**`,
+      `• Shop buys: **${num(stats.buys || 0)}** | Grind efficiency: **${Math.round(fat.mult * 100)}%** | Server CPI: **${econ.cpi.toFixed(2)}x**`,
       `• Word streak: **${user.word_clean_streak || 0}/10** | Count streak: **${user.count_clean_streak || 0}/15**`,
     ].join('\n');
     containerKids.push({ type: 10, content: stLines });
@@ -1284,11 +1493,21 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
       gr: String(gearTotal), cr: String(crateCount), lu: String(rainCount),
     });
 
-    const usableList = Object.entries(USABLE_ITEMS)
-      .filter(([k]) => Number(bag[k] || 0) > 0)
-      .map(([k, meta]) => ({ key: k, count: Number(bag[k]), ...meta }));
+    const customShopItems = await sb('shop_items?select=id,name,description,effect_key,action_script&limit=60');
+    const customMap = {};
+    for (const si of (customShopItems || [])) {
+      if (String(si.effect_key || '').startsWith('item:')) {
+        customMap[si.effect_key.slice(5)] = { name: si.name, desc: si.description || 'custom item' };
+      }
+    }
+    const usableList = Object.entries(bag)
+      .filter(([, cnt]) => Number(cnt || 0) > 0)
+      .map(([k, cnt]) => {
+        const meta = USABLE_ITEMS[k] || customMap[k] || { name: k, desc: 'custom item' };
+        return { key: k, count: Number(cnt), ...meta };
+      });
     const gearLines = [
-      `padlocks: **${user.padlocks || 0}** | lucky crumbs: **${user.lucky_crumbs || 0}** | alibis: **${user.fake_alibis || 0}**`,
+      `padlocks: **${user.padlocks || 0}** | decoys: **${user.decoy_traps || 0}** | crumbs: **${user.lucky_crumbs || 0}** | alibis: **${user.fake_alibis || 0}**`,
       `bolt cutters: **${user.bolt_cutters || 0}** | loaded dice: **${user.loaded_dice || 0}** | tax dodges: **${user.tax_dodges || 0}**`,
     ];
     if (user.magnet_until && new Date(user.magnet_until).getTime() > Date.now()) {
@@ -1317,10 +1536,10 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
     }
   }
 
-  const outComps = [topRow];
+  const outComps = [topRow1, topRow2];
   if (bannerUrl) outComps.push({ type: 12, items: [{ media: { url: bannerUrl } }] });
   outComps.push({ type: 17, components: containerKids });
-  outComps.push({ type: 1, components: bottomBtns });
+  if (bottomBtns.length) outComps.push({ type: 1, components: bottomBtns });
 
   return {
     flags: V2_FLAG,
@@ -1404,28 +1623,40 @@ function buildHelpPayload(viewerId, tab = 'start') {
 // ===== PAGINATED /SHOP BUILDER =====
 async function renderShopPayload(origin, uid, cat = 'gear', page = 0, notice = '', preUser = null) {
   const safeCat = ['gear', 'rodent', 'silly', 'blackmarket', 'roles'].includes(cat) ? cat : 'gear';
-  const [items, user, crown] = await Promise.all([
+  const [items, user, crown, econ] = await Promise.all([
     sb(`shop_items?enabled=eq.true&category=eq.${encodeURIComponent(safeCat)}&order=sort_order.asc,price.asc`),
     preUser ? Promise.resolve(preUser) : getUser(uid),
-    getMeta('crown', { holder_id: null, holder_name: null, price: 2000 }, 15000),
+    getMeta('crown', { holder_id: null, holder_name: null, price: 8000 }, 15000),
+    getEconomyIndex(),
   ]);
 
+  // Auto-restock any out-of-stock items whose restock timer has passed
   const list = items || [];
+  for (const it of list) {
+    if (Number(it.stock) === 0 && Number(it.restock_qty || 0) > 0 && Number(it.restock_hours || 0) > 0) {
+      const last = it.last_restock_at ? new Date(it.last_restock_at).getTime() : 0;
+      if (Date.now() - last >= Number(it.restock_hours) * 3600e3) {
+        it.stock = Number(it.restock_qty);
+        sb(`shop_items?id=eq.${encodeURIComponent(it.id)}`, {
+          method: 'PATCH',
+          body: { stock: it.stock, last_restock_at: new Date().toISOString() },
+        }).catch(() => {});
+      }
+    }
+  }
+
   const perPage = 4;
   const maxPage = Math.max(0, Math.ceil(list.length / perPage) - 1);
   const p = Math.max(0, Math.min(maxPage, Number(page || 0)));
   const slice = list.slice(p * perPage, p * perPage + perPage);
 
-  const pCounts = user.purchase_counts && typeof user.purchase_counts === 'object' ? user.purchase_counts : {};
   const resolvePrice = (it) => {
-    if (it.effect_key === 'crown') return Number(crown.price || 2000);
+    if (it.effect_key === 'crown') return Math.max(8000, Number(crown.price || 8000));
     if (it.effect_key === 'burrow_upgrade') {
       const next = BURROWS[Number(user.burrow_level || 0) + 1];
       return next ? next.price : 0;
     }
-    const base = Number(it.price || 0);
-    const bought = Number(pCounts[it.id] || 0);
-    return Math.round(base * Math.pow(1.15, Math.min(bought, 15)));
+    return calcDynamicPrice(it.price, user, it.id, econ);
   };
 
   const lines = slice.length
@@ -1444,7 +1675,7 @@ async function renderShopPayload(origin, uid, cat = 'gear', page = 0, notice = '
     { id: 'gear', label: 'Gear' },
     { id: 'rodent', label: 'Bait' },
     { id: 'silly', label: 'Silly' },
-    { id: 'blackmarket', label: 'Black Mkt' },
+    { id: 'blackmarket', label: 'Alley' },
     ...(roleRows && roleRows.length ? [{ id: 'roles', label: 'Roles' }] : []),
   ];
 
@@ -1468,13 +1699,13 @@ async function renderShopPayload(origin, uid, cat = 'gear', page = 0, notice = '
     type: 1,
     components: [
       { type: 2, style: 2, label: '◀ Prev', custom_id: `sh:${uid}:${safeCat}:${Math.max(0, p - 1)}:prev`, disabled: p <= 0 },
-      { type: 2, style: 2, label: `Page ${p + 1}/${maxPage + 1}`, custom_id: `sh:${uid}:${safeCat}:${p}:noop`, disabled: true },
+      { type: 2, style: 2, label: `${p + 1}/${maxPage + 1}`, custom_id: `sh:${uid}:${safeCat}:${p}:noop`, disabled: true },
       { type: 2, style: 2, label: 'Next ▶', custom_id: `sh:${uid}:${safeCat}:${Math.min(maxPage, p + 1)}:next`, disabled: p >= maxPage },
     ],
   });
 
   return buildV2Data({
-    image: animUrl(origin, { anim: 'shopview', cat: safeCat, w: String(user.wallet || 0), pg: String(p + 1), mp: String(maxPage + 1) }),
+    image: animUrl(origin, { anim: 'shopview', cat: safeCat, w: String(user.wallet || 0), pg: String(p + 1), mp: String(maxPage + 1), cpi: `${econ.cpi.toFixed(2)}x` }),
     text: `${notice ? `> ${notice}\n\n` : ''}${lines}`,
     components,
   });
@@ -1525,7 +1756,7 @@ function scratchComponents(gameId, state, done = false) {
   const mk = (i) => ({
     type: 2,
     style: rev.includes(i) ? 3 : 2,
-    label: rev.includes(i) || done ? (state.prizes[i] || 'Done') : `Scratch #${i + 1}`,
+    label: rev.includes(i) || done ? (state.prizes[i] || 'Done').replace(' CC', '') : `Foil #${i + 1}`,
     custom_id: `scr:${gameId}:${i}`,
     disabled: done || rev.includes(i),
   });
@@ -1799,7 +2030,7 @@ async function handleInteraction(ix, origin) {
         }
 
         return updateMsg(
-          `<@${uid}> caught **${species.name}** (${tierMeta.tag}) in **${fmtMs(elapsedMs)}**${res.isNew ? ' | **NEW SPECIES!**' : ''}\n+**${chips(res.bonus)}** catch bonus | total caught: **${res.totalCatches}**${bonusNote}`,
+          `<@${uid}> caught **${species.name}** (${tierMeta.tag}) in **${fmtMs(elapsedMs)}**${res.isNew ? ' | **NEW SPECIES!**' : ''}\n+**${chips(res.bonus)}** catch bonus | total caught: **${res.totalCatches}**${res.scriptNotes?.length ? `\nSpecial: **${res.scriptNotes.join(' | ')}**` : ''}${bonusNote}`,
           {
             title: `${emTxt(emMap, tierMeta.emojiKey, tierMeta.fb)} Caught: ${species.name}`,
             image: sp.image_url,
@@ -1856,7 +2087,7 @@ async function handleInteraction(ix, origin) {
         if (gotCrate) bag.mystery_crate = Number(bag.mystery_crate || 0) + 1;
         const bonusChips = 150;
         await saveUser(uid, { wallet: Number(user.wallet) + bonusChips, items: bag, ...addDailyEarnPatch(user, 'catch', bonusChips) });
-        const prog = await grantProgress(uid, user, { achIds: ['bonus_brain'], passXp: 180, passReason: 'Solved a Catch Bonus Puzzle', statBump: { bonus_wins: 1 } });
+        const prog = await grantProgress(uid, null, { achIds: ['bonus_brain'], passXp: 180, passReason: 'Solved a Catch Bonus Puzzle', statBump: { bonus_wins: 1 }, fresh: true });
 
         return updateMsg(
           `nailed it! **+${extraQty}x ${species.name}** + **+${chips(bonusChips)}**${gotCrate ? ' + **1 Burrow Crate** (open in `/inventory`)!' : '!'}`,
@@ -1869,7 +2100,7 @@ async function handleInteraction(ix, origin) {
         const ownerId = parts[1];
         if (ownerId !== uid) return reply('not your Rat Pass.', { ephemeral: true });
         const user = await getUser(uid, uname);
-        const lvl = Math.floor(Number(user.pass_xp || 0) / PASS_XP_PER_LVL);
+        const lvl = computePassState(user.pass_xp).level;
         const claimed = Number(user.pass_claimed || 0);
         if (claimed >= lvl) return reply('no unclaimed Rat Pass rewards yet.', { ephemeral: true });
 
@@ -1907,25 +2138,26 @@ async function handleInteraction(ix, origin) {
           });
         }
 
-        // Payout all 3 revealed prizes!
-        const [user, allSpecies, emMap] = await Promise.all([getUser(uid, uname), getSpeciesAll(), getAppEmojis()]);
+        // Payout all 3 revealed prizes (re-fetches fresh user after rodent grants so XP never desyncs!)
+        const allSpecies = await getSpeciesAll();
         let addChips = 0, addCrates = 0, rodentsWon = [];
         for (const rIdx of st.rev) {
           const pr = st.prizes[rIdx];
-          if (pr.startsWith('+')) addChips += Number(pr.replace(/[^0-9]/g, '')) || 150;
+          if (pr.startsWith('+')) addChips += Number(pr.replace(/[^0-9]/g, '')) || 200;
           else if (pr.includes('CRATE')) addCrates += 1;
-          else if (pr.includes('RODENT')) {
-            const tier = rollTier('rare').tier;
+          else if (pr.includes('RAT')) {
+            const tier = rollTier('uncommon').tier;
             const pool = allSpecies.filter((s) => s.tier === tier);
             const sp = pool.length ? pick(pool) : pick(allSpecies);
             await grantRodentToUser(uid, uname, sp, {});
             rodentsWon.push(`${sp.name} (${sp.tier.toUpperCase()})`);
           }
         }
-        const bag = user.items && typeof user.items === 'object' ? { ...user.items } : {};
+        const freshUser = await getUser(uid, uname);
+        const bag = freshUser.items && typeof freshUser.items === 'object' ? { ...freshUser.items } : {};
         if (addCrates > 0) bag.mystery_crate = Number(bag.mystery_crate || 0) + addCrates;
-        await saveUser(uid, { wallet: Number(user.wallet) + addChips, items: bag, ...addDailyEarnPatch(user, 'crates', addChips) });
-        const prog = await grantProgress(uid, user, { achIds: ['crate_opener'], passXp: 90, passReason: 'Scratched a Lucky Pack', statBump: { packs_opened: 1 } });
+        await saveUser(uid, { wallet: Number(freshUser.wallet) + addChips, items: bag, ...addDailyEarnPatch(freshUser, 'crates', addChips) });
+        const prog = await grantProgress(uid, freshUser, { achIds: ['crate_opener'], passXp: 90, passReason: 'Scratched a Lucky Pack', statBump: { packs_opened: 1 }, fresh: true });
 
         const summary = [
           addChips > 0 ? `+${chips(addChips)}` : '',
@@ -1959,10 +2191,11 @@ async function handleInteraction(ix, origin) {
         const [, ownerId, itemId, cat, page] = parts;
         if (ownerId !== uid) return reply('open your own `/shop` to buy.', { ephemeral: true });
 
-        const [itemRows, user, crown] = await Promise.all([
+        const [itemRows, user, crown, econ] = await Promise.all([
           sb(`shop_items?id=eq.${encodeURIComponent(itemId)}&enabled=eq.true&select=*`),
           getUser(uid, uname, dUser.avatar),
-          getMeta('crown', { holder_id: null, holder_name: null, price: 2000, steals: 0 }),
+          getMeta('crown', { holder_id: null, holder_name: null, price: 8000, steals: 0 }),
+          getEconomyIndex(),
         ]);
         const item = itemRows && itemRows[0];
         if (!item) return reply('item no longer available.', { ephemeral: true });
@@ -1971,7 +2204,7 @@ async function handleInteraction(ix, origin) {
         const wallet = Number(user.wallet || 0), eff = item.effect_key;
         const pCounts = user.purchase_counts && typeof user.purchase_counts === 'object' ? { ...user.purchase_counts } : {};
         const boughtBefore = Number(pCounts[item.id] || 0);
-        let price = Math.round(Number(item.price || 0) * Math.pow(1.15, Math.min(boughtBefore, 15))), notice = '';
+        let price = calcDynamicPrice(item.price, user, item.id, econ), notice = '';
         pCounts[item.id] = boughtBefore + 1;
 
         if (eff === 'burrow_upgrade') {
@@ -1983,7 +2216,7 @@ async function handleInteraction(ix, origin) {
           notice = `upgraded burrow to ${next.name} (+${next.daily} cheese chips/day)`;
         } else if (eff === 'crown') {
           if (crown.holder_id === uid) return reply('you already hold the crown.', { ephemeral: true });
-          price = Number(crown.price || 2000);
+          price = Math.max(8000, Number(crown.price || 8000));
           if (wallet < price) return reply(`crown is **${chips(price)}** right now.`, { ephemeral: true });
           if (CROWN_ROLE_ID && ix.guild_id) {
             if (crown.holder_id) await fetch(`https://discord.com/api/v10/guilds/${ix.guild_id}/members/${crown.holder_id}/roles/${CROWN_ROLE_ID}`, { method: 'DELETE', headers: { Authorization: `Bot ${BOT_TOKEN}` } }).catch(() => {});
@@ -1991,9 +2224,9 @@ async function handleInteraction(ix, origin) {
           }
           await Promise.all([
             saveUser(uid, { wallet: wallet - price }),
-            setMeta('crown', { holder_id: uid, holder_name: uname, price: price + 500, steals: Number(crown.steals || 0) + 1 }),
+            setMeta('crown', { holder_id: uid, holder_name: uname, price: price + 1500, steals: Number(crown.steals || 0) + 1 }),
           ]);
-          notice = `snatched the crown for ${chips(price)}! next steal: ${chips(price + 500)}`;
+          notice = `snatched the crown for ${chips(price)}! next steal: ${chips(price + 1500)}`;
         } else {
           if (wallet < price) return reply(`need **${chips(price)}** (have **${chips(wallet)}**).`, { ephemeral: true });
           if (Number(item.stock) > 0) {
@@ -2027,6 +2260,10 @@ async function handleInteraction(ix, origin) {
           }
           await saveUser(uid, patch);
           notice = `bought ${item.name} (-${chips(price)})`;
+          if (item.action_script && !eff.startsWith('item:')) {
+            const sr = await runBurrowScript(item.action_script, { origin, uid, uname, channelId: ix.channel_id });
+            if (sr.notes.length) notice += ` | ${sr.notes.join(' | ')}`;
+          }
         }
 
         const extraAch = [];
@@ -2066,7 +2303,7 @@ async function handleInteraction(ix, origin) {
         if (itemKey === 'scratch_pack') {
           await saveUser(uid, { items: bag });
           const gameId = shortId();
-          const pool = ['+200 CC', '+350 CC', '+500 CC', 'RODENT!', 'RODENT!', 'FREE CRATE'].sort(() => Math.random() - 0.5);
+          const pool = ['+250 CC', '+450 CC', '+750 CC', 'CRATE', 'RAT!', 'EMPTY'].sort(() => Math.random() - 0.5);
           const state = { prizes: pool, rev: [] };
           await sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'scratch', state, status: 'active' } });
           return reply('tap 3 tiles to scratch your pack:', {
@@ -2088,14 +2325,14 @@ async function handleInteraction(ix, origin) {
           if (stage <= 1 && Math.random() < 0.25) {
             const jackpot = rand(700, 1300);
             await saveUser(uid, { wallet: Number(user.wallet) + jackpot, ...addDailyEarnPatch(user, 'crates', jackpot) });
-            await grantProgress(uid, user, { achIds: ['crate_opener'], passXp: 90, passReason: 'Opened a Crate', statBump: { packs_opened: 1 } });
+            await grantProgress(uid, null, { achIds: ['crate_opener'], passXp: 90, passReason: 'Opened a Crate', statBump: { packs_opened: 1 }, fresh: true });
             return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, `Crate chain (${hops.join(' -> ')}) -> jackpot +${chips(jackpot)}!`) };
           }
           const rolled = rollTier(minTier).tier;
           const pool = allSpecies.filter((s) => s.tier === rolled);
           const chosen = pool.length ? pick(pool) : pick(allSpecies);
           const res = await grantRodentToUser(uid, uname, chosen, {});
-          await grantProgress(uid, user, { achIds: ['crate_opener'], passXp: 90, passReason: 'Opened a Crate', statBump: { packs_opened: 1 } });
+          await grantProgress(uid, null, { achIds: ['crate_opener'], passXp: 90, passReason: 'Opened a Crate', statBump: { packs_opened: 1 }, fresh: true });
           return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, `Crate chain (${hops.join(' -> ')}) -> pulled [${chosen.tier.toUpperCase()}] ${chosen.name}${res.isNew ? ' (NEW!)' : ''}!`) };
         }
 
@@ -2105,19 +2342,44 @@ async function handleInteraction(ix, origin) {
         }
 
         if (itemKey === 'moldy_sock') {
-          await saveUser(uid, { items: bag, stinky_until: new Date(Date.now() + 3600e3).toISOString() });
-          return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, 'unleashed a Moldy Sock! you now carry the STINKY badge on /chips for 1 hour.') };
+          await saveUser(uid, { items: bag, stinky_until: new Date(Date.now() + 2 * 3600e3).toISOString() });
+          return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, 'unleashed a Moldy Sock! 2h STINKY aura active: robbers now have a 50% chance to gag and run away empty-handed.') };
         }
 
         if (itemKey === 'rat_kazoo') {
           await saveUser(uid, { items: bag });
-          return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, 'BWAAAAAP! you blew the Golden Rat Kazoo. every rat in a 5-mile radius stared at you.') };
+          const attracted = Math.random() < 0.45;
+          if (attracted) {
+            const settings = await getMeta('settings', { catch_channel_id: '' });
+            const chId = settings.catch_channel_id || ENV_CATCH_CHANNEL || ix.channel_id;
+            await spawnWildRodent(origin, chId).catch(() => {});
+            return reply(`honked the Golden Rat Kazoo and lured a wild rodent into <#${chId}>!`, {
+              image: animUrl(origin, { anim: 'kazoo', m: 'BWAAAAAP!', s: 'LURED A WILD RODENT INTO CATCH CHANNEL!' }),
+            });
+          } else {
+            const drop = rand(250, 550);
+            await saveUser(uid, { wallet: Number(user.wallet) + drop, ...addDailyEarnPatch(user, 'crates', drop) });
+            return reply(`honked the Golden Rat Kazoo! startled rats dropped **+${chips(drop)}** | wallet: **${chips(Number(user.wallet) + drop)}**`, {
+              image: animUrl(origin, { anim: 'kazoo', m: 'BWAAAAAP!', s: `STARTLED RATS DROPPED +${drop} CHEESE CHIPS!` }),
+            });
+          }
         }
 
         if (itemKey === 'fake_wheel') {
-          await saveUser(uid, { items: bag });
-          return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, 'you took a big bite of the Cardboard Cheese Wheel. tastes like an Amazon box.') };
+          const traps = Number(user.decoy_traps || 0) + 1;
+          await saveUser(uid, { items: bag, decoy_traps: traps });
+          return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, `armed a Cardboard Cheese Wheel Decoy (${traps} active)! next robber steals fake cardboard and pays a 200 CC fine.`) };
         }
+
+        // Custom programmable BurrowScript item from /shop!
+        await saveUser(uid, { items: bag });
+        const customRows = await sb(`shop_items?effect_key=eq.${encodeURIComponent(`item:${itemKey}`)}&select=*&limit=1`);
+        const customItem = customRows && customRows[0];
+        if (customItem && customItem.action_script) {
+          const sr = await runBurrowScript(customItem.action_script, { origin, uid, uname, channelId: ix.channel_id });
+          return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, `used ${customItem.name}: ${sr.notes.join(' | ') || 'done!'}`) };
+        }
+        return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, `used ${customItem ? customItem.name : itemKey}.`) };
       }
 
       // 10. SELL DUPLICATES
@@ -2178,7 +2440,7 @@ async function handleInteraction(ix, origin) {
         const ok = parts[2] === '1', base = Number(parts[3]) || 240;
         const patch = { cd_skill: new Date().toISOString() };
         if (ok) {
-          const pay = Number(user.karma) >= 5 ? Math.round(base * 1.1) : base;
+          const pay = Math.round(base * (Number(user.karma) >= 5 ? 1.1 : 1.0) * (user.top_hat ? 1.08 : 1.0));
           patch.wallet = Number(user.wallet) + pay;
           patch.karma = Number(user.karma) + 2;
           await saveUser(uid, patch);
@@ -2243,7 +2505,7 @@ async function handleInteraction(ix, origin) {
         if (g.user_id !== uid) return reply('not your stall.', { ephemeral: true });
         const st = g.state, user = await getUser(uid, uname);
         if (move === 'take') {
-          const pay = Number(user.karma) >= 5 ? Math.round(st.offer * 1.1) : st.offer;
+          const pay = Math.round(st.offer * (Number(user.karma) >= 5 ? 1.1 : 1.0) * (user.top_hat ? 1.08 : 1.0));
           await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 1, cd_fun: new Date().toISOString() })]);
           return updateMsg(`wallet: **${chips(Number(user.wallet) + pay)}**`, { image: animUrl(origin, { anim: 'haggle', o: String(pay), p: String(st.patience), r: String(st.round), st: 'win' }), components: stashBtn(uid) });
         }
@@ -2264,7 +2526,7 @@ async function handleInteraction(ix, origin) {
           return updateMsg('buyer walked, sold scraps for **+45 cheese chips**.', { image: animUrl(origin, { anim: 'haggle', o: '45', p: '0', r: String(st.round), st: 'lose' }), components: [] });
         }
         if (st.round >= 4) {
-          const pay = Number(user.karma) >= 5 ? Math.round(st.offer * 1.1) : st.offer;
+          const pay = Math.round(st.offer * (Number(user.karma) >= 5 ? 1.1 : 1.0) * (user.top_hat ? 1.08 : 1.0));
           await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 2, cd_fun: new Date().toISOString() })]);
           return updateMsg(`buyer caved! wallet: **${chips(Number(user.wallet) + pay)}**`, { image: animUrl(origin, { anim: 'haggle', o: String(pay), p: String(st.patience), r: '3', st: 'win' }), components: stashBtn(uid) });
         }
@@ -2296,7 +2558,7 @@ async function handleInteraction(ix, origin) {
         for (let i = 0; i < 3; i++) if (st.picked[i] === st.order[i]) hits++;
         const user = await getUser(uid, uname);
         const base = hits === 3 ? 340 : hits === 2 ? 170 : 60;
-        const pay = Number(user.karma) >= 5 ? Math.round(base * 1.1) : base;
+        const pay = Math.round(base * (Number(user.karma) >= 5 ? 1.1 : 1.0) * (user.top_hat ? 1.08 : 1.0));
         await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + (hits === 3 ? 2 : 1), cd_fun: new Date().toISOString() })]);
         return updateMsg(`wallet: **${chips(Number(user.wallet) + pay)}**`, { image: animUrl(origin, { anim: 'kitchen', ord: st.order.join(','), pk: st.picked.join(','), pay: String(pay) }), components: stashBtn(uid) });
       }
@@ -2707,12 +2969,12 @@ async function handleInteraction(ix, origin) {
             saveUser(targetId, {
               wallet: 100, vault: 0, vault_cap: 2500, karma: 0, bounty: 0, burrow_level: 0,
               daily_streak: 0, padlocks: 0, lucky_crumbs: 0, fake_alibis: 0,
-              bolt_cutters: 0, loaded_dice: 0, tax_dodges: 0, top_hat: false,
+              decoy_traps: 0, bolt_cutters: 0, loaded_dice: 0, tax_dodges: 0, top_hat: false,
               stinky_until: null, magnet_until: null, ghost_cloak_until: null,
               portfolio: {}, items: {}, squad: [], achievements: [],
               pass_xp: 0, pass_level: 0, pass_claimed: 0,
               total_catches: 0, fastest_catch_ms: null, slowest_catch_ms: null,
-              purchase_counts: {}, daily_earn_log: {}, stats: {},
+              purchase_counts: {}, daily_earn_log: {}, daily_earn_count: {}, stats: {},
             }),
             sb(`user_rodents?user_id=eq.${encodeURIComponent(targetId)}`, { method: 'DELETE' }),
           ]);
@@ -2960,7 +3222,9 @@ async function handleInteraction(ix, origin) {
         const game = opts.game;
         if (disabledGames.includes(game)) return reply(`\`${game}\` is disabled.`, { ephemeral: true });
         const hasMagnet = Boolean(user.magnet_until && new Date(user.magnet_until).getTime() > Date.now());
-        const mult = (karma >= 5 ? 1.1 : 1.0) * perks.earnBonus * (hasMagnet ? 1.15 : 1.0);
+        const pMult = computePassState(user.pass_xp).passiveMult;
+        const fat = fatigueInfo(user);
+        const mult = (karma >= 5 ? 1.1 : 1.0) * perks.earnBonus * (hasMagnet ? 1.15 : 1.0) * pMult * fat.mult;
 
         if (game === 'burrow') {
           const burrow = BURROWS[Math.min(BURROWS.length - 1, Number(user.burrow_level || 0))];
@@ -2968,7 +3232,7 @@ async function handleInteraction(ix, origin) {
           const wait = cdLeft(user, 'cd_burrow');
           if (wait > 0) return reply(`refills in **${fmtWait(wait)}**.`, { ephemeral: true });
           const pay = Math.round(burrow.daily * mult);
-          await saveUser(uid, { wallet: wallet + pay, cd_burrow: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
+          await saveUser(uid, { wallet: wallet + pay, cd_burrow: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay), ...bumpFatiguePatch(user) });
           return reply(`wallet: **${chips(wallet + pay)}**`, { image: animUrl(origin, { anim: 'work', p: String(pay), sub: `${burrow.name} stash` }), components: stashBtn(uid) });
         }
         if (game === 'daily') {
@@ -2977,7 +3241,7 @@ async function handleInteraction(ix, origin) {
           const last = user.cd_daily ? new Date(user.cd_daily).getTime() : 0;
           const streak = (last > 0 && Date.now() - last < 48 * 3600e3) ? Math.min(7, Number(user.daily_streak) + 1) : 1;
           const pay = Math.round((150 + (streak - 1) * 50) * mult);
-          await saveUser(uid, { wallet: wallet + pay, daily_streak: streak, karma: karma + 2, cd_daily: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
+          await saveUser(uid, { wallet: wallet + pay, daily_streak: streak, karma: karma + 2, cd_daily: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay), ...bumpFatiguePatch(user) });
           const prog = await grantProgress(uid, user, { passXp: 80, passReason: `Claimed Daily Streak (${streak}/7)` });
           return reply(`wallet: **${chips(wallet + pay)}**`, { image: animUrl(origin, { anim: 'daily', s: String(streak), p: String(pay) }), components: stashBtn(uid), extras: makeAchPopupContainers(origin, uid, uname, prog.unlocked, prog.passInfo) });
         }
@@ -2985,7 +3249,7 @@ async function handleInteraction(ix, origin) {
           const wait = cdLeft(user, 'cd_work');
           if (wait > 0) return reply(`next shift in **${fmtWait(wait)}**.`, { ephemeral: true });
           const pay = Math.round(rand(120, 220) * mult);
-          await saveUser(uid, { wallet: wallet + pay, karma: karma + 1, cd_work: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
+          await saveUser(uid, { wallet: wallet + pay, karma: karma + 1, cd_work: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay), ...bumpFatiguePatch(user) });
           const prog = await grantProgress(uid, user, { passXp: 40, passReason: 'Finished a Burrow Shift' });
           return reply(`wallet: **${chips(wallet + pay)}**`, { image: animUrl(origin, { anim: 'work', p: String(pay), sub: pick(WORK_LINES) }), components: stashBtn(uid), extras: makeAchPopupContainers(origin, uid, uname, prog.unlocked, prog.passInfo) });
         }
@@ -2997,7 +3261,7 @@ async function handleInteraction(ix, origin) {
           if (roll < 0.06) { tier = 'legend'; base = rand(420, 560); }
           else if (roll < 0.28) { tier = 'rare'; base = rand(210, 320); }
           const pay = Math.round(base * mult);
-          await saveUser(uid, { wallet: wallet + pay, karma: karma + 1, cd_forage: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
+          await saveUser(uid, { wallet: wallet + pay, karma: karma + 1, cd_forage: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay), ...bumpFatiguePatch(user) });
           return reply(`wallet: **${chips(wallet + pay)}**`, { image: animUrl(origin, { anim: 'forage', t: tier, p: String(pay) }), components: stashBtn(uid) });
         }
         if (['dig', 'haggle', 'kitchen'].includes(game)) {
@@ -3085,6 +3349,26 @@ async function handleInteraction(ix, origin) {
           if (victim.ghost_cloak_until && new Date(victim.ghost_cloak_until).getTime() > Date.now()) return reply(`<@${targetId}> is ghost cloaked.`, { ephemeral: true });
           if (vWallet < 200) return reply(`<@${targetId}> barely has 200 cheese chips.`, { ephemeral: true });
           if (victim.rob_shield_until && new Date(victim.rob_shield_until).getTime() > Date.now()) return reply(`<@${targetId}> was hit recently.`, { ephemeral: true });
+
+          // Moldy Sock 2h Stinky Aura repels 50% of rob attempts!
+          if (victim.stinky_until && new Date(victim.stinky_until).getTime() > Date.now() && Math.random() < 0.5) {
+            await saveUser(uid, { cd_rob: new Date().toISOString() });
+            return reply(`<@${targetId}> smells like a Moldy Sock! you gagged and ran away empty-handed.`, {
+              image: animUrl(origin, { anim: 'heist', k: 'PICKPOCKET', w: '0', d: '0', sub: 'repelled by moldy sock!' }),
+            });
+          }
+
+          // Cardboard Cheese Wheel Decoy Trap tricks robbers!
+          if (Number(victim.decoy_traps || 0) > 0) {
+            const fine = Math.min(wallet, 200);
+            await Promise.all([
+              saveUser(targetId, { decoy_traps: Number(victim.decoy_traps) - 1 }),
+              saveUser(uid, { wallet: wallet - fine, karma: karma - 1, cd_rob: new Date().toISOString() }),
+            ]);
+            return reply(`you stole <@${targetId}>'s **Cardboard Cheese Wheel** decoy! fined **-${chips(fine)}** in embarrassment.`, {
+              image: animUrl(origin, { anim: 'heist', k: 'DECOY TRAP!', w: '0', d: String(-fine), sub: 'stole cardboard cheddar' }),
+            });
+          }
 
           let usedCutters = false, subNote = 'pocket picked';
           if (Number(victim.padlocks) > 0) {
