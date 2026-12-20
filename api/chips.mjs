@@ -1,7 +1,7 @@
 // Visual Card & 3D-Shaded Animated GIF Engine for Eutychus Jr. v9 (Mike's Fanclub Edition)
 // Real filled Outfit Bold/Medium typography via opentype.js + @fontsource/outfit.
 // Inspired by the Ratbellion Foil rank card: dark obsidian + metallic gold foil + diagonal sheen
-// + twinkling 4-point sparkles + 3D-shaded Mike Mouse riding glowing XP bars toward 3D cheese!
+// + soft golden bokeh embers + 3D-shaded Mike Mouse riding glowing XP bars toward 3D cheese!
 
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -178,9 +178,9 @@ function applyTypography(svg, fonts) {
 }
 
 // ===== 3D-SHADED PROCEDURAL OBJECTS & MIKE'S FANCLUB SPRITES =====
-function sparkle(cx, cy, size = 10, color = '#ffe066', op = 0.9) {
-  const s = size, m = size * 0.24;
-  return `<path d="M${cx},${cy - s} Q${cx + m},${cy - m} ${cx + s},${cy} Q${cx + m},${cy + m} ${cx},${cy + s} Q${cx - m},${cy + m} ${cx - s},${cy} Q${cx - m},${cy - m} ${cx},${cy - s} Z" fill="${color}" opacity="${op.toFixed(2)}"/>`;
+function emberDot(cx, cy, r = 5, color = '#ffe066', op = 0.55) {
+  return `<circle cx="${cx}" cy="${cy}" r="${(r * 1.45).toFixed(1)}" fill="${color}" opacity="${(op * 0.22).toFixed(2)}"/>
+    <circle cx="${cx}" cy="${cy}" r="${Math.max(1.8, r * 0.52).toFixed(1)}" fill="${color}" opacity="${op.toFixed(2)}"/>`;
 }
 
 function cheese3D(cx, cy, s = 1) {
@@ -252,8 +252,8 @@ function bomb3D(cx, cy, s = 1) {
     <ellipse cx="-8" cy="-1" rx="5.5" ry="3.5" transform="rotate(-30 -8 -1)" fill="#ffffff" opacity="0.24"/>
     <rect x="-7" y="-15" width="10" height="6" rx="2" fill="#71717a" stroke="#27272a"/>
     <path d="M-2,-15 C5,-24 14,-21 17,-14" fill="none" stroke="#d97706" stroke-width="2.6" stroke-linecap="round"/>
-    ${sparkle(18, -13, 7, '#fb7185', 1)}
-    ${sparkle(18, -13, 3.5, '#fef08a', 1)}
+    <circle cx="18" cy="-13" r="6.2" fill="#fb7185" opacity="0.85"/>
+    <circle cx="18" cy="-13" r="3.1" fill="#fef08a"/>
   </g>`;
 }
 
@@ -428,9 +428,9 @@ function foilDarkFrame(W, H, tag, accent, body, frameIdx = 0, totalFrames = 8) {
     <polygon points="${sweepX.toFixed(0)},6 ${(sweepX + 86).toFixed(0)},6 ${(sweepX + 18).toFixed(0)},${H - 6} ${(sweepX - 68).toFixed(0)},${H - 6}" fill="#ffe066" opacity="0.055"/>
     <rect x="3" y="3" width="${W - 6}" height="${H - 6}" rx="19" fill="none" stroke="url(#gGold)" stroke-width="3.2"/>
     <rect x="9" y="9" width="${W - 18}" height="${H - 18}" rx="15" fill="none" stroke="${accent}" stroke-opacity="0.32" stroke-width="1"/>
-    ${sparkle(W - 36, 36, sp1, '#ffe066', 0.85)}
-    ${sparkle(42, H - 30, sp2, '#ffb703', 0.65)}
-    ${sparkle(W - 76, H - 34, sp3, '#fff3b0', 0.55)}
+    ${emberDot(W - 34, 34, sp1 * 0.65, '#ffe066', 0.52)}
+    ${emberDot(40, H - 30, sp2 * 0.6, '#ffb703', 0.42)}
+    ${emberDot(W - 74, H - 32, sp3 * 0.55, '#fff3b0', 0.35)}
     <rect x="22" y="18" width="${Math.min(W - 140, Math.max(118, tag.length * 8.4 + 30))}" height="26" rx="13" fill="#21170e" stroke="url(#gGold)" stroke-opacity="0.7" stroke-width="1.3"/>
     <text x="36" y="35" fill="#ffe066" font-size="11.5" font-weight="800" letter-spacing="1.1">${esc(tag)}</text>
     <text x="${W - 22}" y="${H - 15}" text-anchor="end" fill="#bfa98e" font-size="10" font-weight="700" opacity="0.85">MIKE'S FANCLUB</text>
@@ -460,8 +460,8 @@ function foilBrightFrame(W, H, tag, accent, body, frameIdx = 0, totalFrames = 8)
     <polygon points="${sweepX.toFixed(0)},6 ${(sweepX + 92).toFixed(0)},6 ${(sweepX + 24).toFixed(0)},${H - 6} ${(sweepX - 68).toFixed(0)},${H - 6}" fill="#ffffff" opacity="0.22"/>
     <rect x="3" y="3" width="${W - 6}" height="${H - 6}" rx="19" fill="none" stroke="${accent}" stroke-width="3.2"/>
     <rect x="9" y="9" width="${W - 18}" height="${H - 18}" rx="15" fill="none" stroke="#92400e" stroke-opacity="0.26" stroke-width="1"/>
-    ${sparkle(W - 34, 34, sp1, '#d97706', 0.72)}
-    ${sparkle(36, H - 28, sp2, '#b45309', 0.55)}
+    ${emberDot(W - 34, 34, sp1 * 0.65, '#d97706', 0.38)}
+    ${emberDot(36, H - 28, sp2 * 0.6, '#b45309', 0.30)}
     <rect x="22" y="18" width="${Math.min(W - 140, Math.max(118, tag.length * 8.4 + 30))}" height="26" rx="13" fill="#23160a" stroke="url(#gGold)" stroke-width="1.2"/>
     <text x="36" y="35" fill="#ffe066" font-size="11.5" font-weight="800" letter-spacing="1.1">${esc(tag)}</text>
     <text x="${W - 22}" y="${H - 15}" text-anchor="end" fill="#6b340a" font-size="10" font-weight="800">MIKE'S FANCLUB</text>
@@ -1725,27 +1725,27 @@ function buildLastCardFrames(sp) {
 }
 
 
-// ===== REAL PHOTO COMPOSITE FX ENGINE (?anim=fx&fx=glitch|wizard|king|detective|shadow|golden&src=...) =====
-function wizardHat3D(cx, cy, s = 1) {
-  return `<g transform="translate(${cx},${cy}) scale(${s})">
-    <ellipse cx="0" cy="22" rx="46" ry="12" fill="#312e81" stroke="#a855f7" stroke-width="2.5"/>
-    <path d="M-28,20 L-6,-42 C-2,-52 10,-50 18,-36 L28,20 Z" fill="#4c1d95" stroke="#c084fc" stroke-width="2.2" stroke-linejoin="round"/>
-    <path d="M-27,15 Q0,23 27,15 L28,21 Q0,29 -28,21 Z" fill="#ffb703"/>
-    ${sparkle(-4, -14, 7, '#ffe066', 0.95)}
-    ${sparkle(10, 2, 5, '#e9d5ff', 0.9)}
-    ${sparkle(-14, 5, 4.5, '#38bdf8', 0.85)}
-  </g>`;
+// ===== PERMANENT COMMUNITY PHOTO SERVER (?sub=<id>) =====
+async function serveSubmittedPhoto(subId) {
+  if (!subId) return new Response('not found', { status: 404 });
+  try {
+    const rows = await sb(`rodent_submissions?id=eq.${encodeURIComponent(subId)}&select=image_b64,mime_type,status`);
+    const row = rows && rows[0];
+    if (!row || !row.image_b64) return new Response('not found', { status: 404 });
+    const buf = Buffer.from(row.image_b64, 'base64');
+    return new Response(buf, {
+      status: 200,
+      headers: {
+        'Content-Type': row.mime_type || 'image/jpeg',
+        'Cache-Control': 'public, max-age=86400, immutable',
+      },
+    });
+  } catch {
+    return new Response('error', { status: 500 });
+  }
 }
 
-function magnifyingGlass3D(cx, cy, s = 1) {
-  return `<g transform="translate(${cx},${cy}) scale(${s})">
-    <line x1="16" y1="16" x2="40" y2="40" stroke="#78350f" stroke-width="10" stroke-linecap="round"/>
-    <line x1="16" y1="16" x2="39" y2="39" stroke="#d97706" stroke-width="5" stroke-linecap="round"/>
-    <circle cx="0" cy="0" r="24" fill="#38bdf8" fill-opacity="0.16" stroke="#fbbf24" stroke-width="5"/>
-    <path d="M-12,-10 A16,16 0 0,1 6,-15" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
-  </g>`;
-}
-
+// ===== CLEAN REAL-PHOTO FX ENGINE (No floating hats/crowns or 4-point stars!) =====
 async function renderPhotoFx(sp) {
   const W = 720, H = 480;
   const src = (sp.get('src') || '').trim();
@@ -1770,11 +1770,10 @@ async function renderPhotoFx(sp) {
     const rawIn = Buffer.from(await imgRes.arrayBuffer());
     const sharp = sharpMod.default || sharpMod;
 
-    // Smart crop centered on the rodent subject
     let base = sharp(rawIn).resize(W, H, { fit: 'cover', position: 'attention' });
 
     if (fx === 'glitch') {
-      // True pixel-level RGB chromatic aberration + glitch horizontal slices!
+      // Pixel-level RGB chromatic aberration + horizontal glitch slices + CRT scanlines
       const { data } = await base.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       const out = Buffer.from(data);
       const shift = 11;
@@ -1803,91 +1802,51 @@ async function renderPhotoFx(sp) {
     } else if (fx === 'detective') {
       base = base.modulate({ saturation: 0.35, brightness: 0.92 }).tint({ r: 224, g: 196, b: 152 });
     } else if (fx === 'shadow') {
-      base = base.modulate({ saturation: 0.45, brightness: 0.68 }).linear(1.25, -18);
+      base = base.modulate({ saturation: 0.45, brightness: 0.72 }).linear(1.22, -16);
     } else if (fx === 'wizard') {
-      base = base.modulate({ saturation: 1.15, brightness: 0.88 }).tint({ r: 215, g: 195, b: 255 });
-    } else if (fx === 'golden' || fx === 'king') {
-      base = base.modulate({ saturation: 1.18, brightness: 1.04 });
+      base = base.modulate({ saturation: 1.15, brightness: 0.90 }).tint({ r: 215, g: 195, b: 255 });
+    } else {
+      base = base.modulate({ saturation: 1.16, brightness: 1.03 });
     }
 
-    // Build crisp vector overlay SVG matched to each FX
-    let overlayInner = '';
-    let borderCol = '#ffb703';
+    const borderMap = {
+      glitch: '#06b6d4',
+      king: '#ffb703',
+      wizard: '#a855f7',
+      detective: '#d97706',
+      shadow: '#9333ea',
+      golden: '#ffb703',
+    };
+    const borderCol = borderMap[fx] || '#ffb703';
+    const vigColor = fx === 'wizard' ? '#1e1038' : fx === 'shadow' ? '#09040f' : '#140c06';
+
+    let extraLayer = '';
     if (fx === 'glitch') {
-      borderCol = '#06b6d4';
-      overlayInner = `
-        <rect x="0" y="64" width="210" height="6" fill="#06b6d4" opacity="0.65"/>
-        <rect x="490" y="182" width="230" height="5" fill="#f43f5e" opacity="0.65"/>
-        <rect x="110" y="314" width="180" height="4" fill="#38bdf8" opacity="0.55"/>
+      extraLayer = `
+        <rect x="0" y="64" width="210" height="5" fill="#06b6d4" opacity="0.62"/>
+        <rect x="490" y="182" width="230" height="4" fill="#f43f5e" opacity="0.62"/>
         <rect x="20" y="18" width="166" height="28" rx="8" fill="#090d16" fill-opacity="0.86" stroke="#06b6d4" stroke-width="2"/>
         <text x="34" y="37" fill="#22d3ee" font-size="13" font-weight="800" letter-spacing="1.2">SIGNAL CORRUPT</text>
       `;
-    } else if (fx === 'king') {
-      borderCol = '#ffb703';
-      overlayInner = `
-        <radialGradient id="fxVig" cx="50%" cy="50%" r="65%">
-          <stop offset="55%" stop-color="#000000" stop-opacity="0"/>
-          <stop offset="100%" stop-color="#1a1004" stop-opacity="0.68"/>
-        </radialGradient>
-        <rect width="${W}" height="${H}" fill="url(#fxVig)"/>
-        ${crown3D(W / 2, 58, 1.35)}
-        ${sparkle(96, 78, 13, '#ffe066', 0.92)}
-        ${sparkle(W - 92, 92, 11, '#fff3b0', 0.88)}
-        ${sparkle(136, H - 72, 9, '#ffb703', 0.85)}
-        ${sparkle(W - 124, H - 84, 12, '#ffe066', 0.9)}
-      `;
-    } else if (fx === 'wizard') {
-      borderCol = '#a855f7';
-      overlayInner = `
-        <radialGradient id="fxVig" cx="50%" cy="50%" r="68%">
-          <stop offset="52%" stop-color="#000000" stop-opacity="0"/>
-          <stop offset="100%" stop-color="#1e1038" stop-opacity="0.72"/>
-        </radialGradient>
-        <rect width="${W}" height="${H}" fill="url(#fxVig)"/>
-        ${wizardHat3D(W / 2, 68, 1.05)}
-        ${sparkle(84, 110, 12, '#c084fc', 0.95)}
-        ${sparkle(W - 88, 134, 10, '#ffe066', 0.9)}
-        ${sparkle(116, H - 86, 9, '#38bdf8', 0.85)}
-        ${sparkle(W - 108, H - 74, 11, '#e9d5ff', 0.9)}
-      `;
     } else if (fx === 'detective') {
-      borderCol = '#d97706';
-      overlayInner = `
-        <radialGradient id="fxVig" cx="50%" cy="50%" r="66%">
-          <stop offset="48%" stop-color="#000000" stop-opacity="0"/>
-          <stop offset="100%" stop-color="#140c06" stop-opacity="0.78"/>
-        </radialGradient>
-        <rect width="${W}" height="${H}" fill="url(#fxVig)"/>
-        ${magnifyingGlass3D(W - 82, H - 84, 1.05)}
+      extraLayer = `
         <rect x="20" y="18" width="154" height="28" rx="8" fill="#171009" fill-opacity="0.86" stroke="#d97706" stroke-width="1.8"/>
         <text x="34" y="37" fill="#fde68a" font-size="12.5" font-weight="800" letter-spacing="1.1">CASE FILE #007</text>
-      `;
-    } else if (fx === 'shadow') {
-      borderCol = '#9333ea';
-      overlayInner = `
-        <radialGradient id="fxVig" cx="50%" cy="50%" r="62%">
-          <stop offset="40%" stop-color="#000000" stop-opacity="0"/>
-          <stop offset="100%" stop-color="#09040f" stop-opacity="0.86"/>
-        </radialGradient>
-        <rect width="${W}" height="${H}" fill="url(#fxVig)"/>
-        ${sparkle(84, 72, 10, '#c084fc', 0.8)}
-        ${sparkle(W - 84, H - 76, 11, '#f43f5e', 0.8)}
-      `;
-    } else {
-      borderCol = '#ffb703';
-      overlayInner = `
-        <polygon points="80,0 185,0 60,${H} -45,${H}" fill="#ffe066" opacity="0.14"/>
-        ${sparkle(94, 76, 12, '#fff3b0', 0.92)}
-        ${sparkle(W - 88, 94, 11, '#ffe066', 0.9)}
-        ${sparkle(W - 110, H - 72, 10, '#ffb703', 0.85)}
       `;
     }
 
     const overlaySvg = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
-      <defs>${SHARED_DEFS}</defs>
-      ${overlayInner}
+      <defs>
+        ${SHARED_DEFS}
+        <radialGradient id="fxVig" cx="50%" cy="50%" r="68%">
+          <stop offset="56%" stop-color="#000000" stop-opacity="0"/>
+          <stop offset="100%" stop-color="${vigColor}" stop-opacity="0.66"/>
+        </radialGradient>
+      </defs>
+      <rect width="${W}" height="${H}" fill="url(#fxVig)"/>
+      ${extraLayer}
       <rect x="4" y="4" width="${W - 8}" height="${H - 8}" rx="18" fill="none" stroke="${borderCol}" stroke-width="5"/>
-      <rect x="18" y="${H - 46}" width="${Math.min(340, name.length * 10 + 96)}" height="30" rx="10" fill="#120d09" fill-opacity="0.82" stroke="${borderCol}" stroke-width="1.5"/>
+      <rect x="18" y="${H - 46}" width="${Math.min(360, name.length * 10 + 104)}" height="30" rx="10" fill="#120d09" fill-opacity="0.84" stroke="${borderCol}" stroke-width="1.5"/>
       <text x="32" y="${H - 26}" fill="#ffe066" font-size="13.5" font-weight="800">${esc(name.toUpperCase())}  |  ${esc(tier)}</text>
     </svg>`;
 
@@ -1905,6 +1864,8 @@ async function renderPhotoFx(sp) {
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
+  const subId = (searchParams.get('sub') || '').trim();
+  if (subId) return serveSubmittedPhoto(subId);
   const anim = (searchParams.get('anim') || '').toLowerCase();
 
   if (anim === 'fx') return renderPhotoFx(searchParams);
