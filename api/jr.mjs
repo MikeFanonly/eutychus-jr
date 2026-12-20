@@ -10,6 +10,10 @@ const ADMIN_ROLE_IDS = (process.env.ADMIN_ROLE_IDS || process.env.ADMIN_ROLE_ID 
 const ENV_CATCH_CHANNEL = process.env.CATCH_CHANNEL_ID || '';
 const PEXELS_API_KEY = (process.env.PEXELS_API_KEY || '').trim();
 const PIXABAY_API_KEY = (process.env.PIXABAY_API_KEY || '').trim();
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const GEMINI_VISION_MODEL = (process.env.GEMINI_VISION_MODEL || 'gemini-3.5-flash-lite').trim();
+const REDDIT_CLIENT_ID = (process.env.REDDIT_CLIENT_ID || '').trim();
+const REDDIT_CLIENT_SECRET = (process.env.REDDIT_CLIENT_SECRET || '').trim();
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY;
 
@@ -232,6 +236,16 @@ const COMMANDS = [
   {
     name: 'last',
     description: 'check if a wild rodent is waiting right now and who caught the last one',
+  },
+  {
+    name: 'submit',
+    description: 'submit a funny or spot-on rodent photo for a species (earn +500 cheese chips if approved!)',
+    options: [
+      { name: 'species', description: 'species name or id (e.g. cardboard_rat, The Rat King, wizard_rat)', type: 3, required: true },
+      { name: 'photo', description: 'upload a rodent photo from your device', type: 11, required: false },
+      { name: 'url', description: 'or paste a direct image URL (https://...)', type: 3, required: false },
+      { name: 'note', description: 'short note for staff (optional)', type: 3, required: false },
+    ],
   },
   {
     name: 'spawn',
@@ -1074,34 +1088,91 @@ function makeBonusPuzzle(speciesId, speciesName, tier) {
   };
 }
 
-// ===== SMART SPECIES-MATCHED PHOTO ENGINE (Multi-URL Pool + Keyword Search + Optional Pexels/Pixabay + Sharp FX!) =====
+// ===== PHOTO-FIRST + VISION FILTER ENGINE (Community Pool -> iNaturalist + Reddit/Stock/Wikimedia -> Gemini Vision Filter!) =====
+const SPECIES_INAT_TAXON = {
+  alley_rat: 'Rattus norvegicus',
+  pantry_mouse: 'Mus musculus',
+  cardboard_rat: 'Rattus norvegicus',
+  tiny_mouse: 'Micromys minutus',
+  cheese_thief: 'Mus musculus',
+  lab_mouse: 'Mus musculus',
+  hooded_rat: 'Rattus norvegicus',
+  sleepy_hamster: 'Mesocricetus auratus',
+  guinea_potato: 'Cavia porcellus',
+  dumbo_rat: 'Rattus norvegicus',
+  albino_rat: 'Rattus norvegicus',
+  dwarf_hamster: 'Phodopus',
+  fancy_mouse: 'Mus musculus',
+  chinchilla_fluff: 'Chinchilla lanigera',
+  gerbil_jumper: 'Meriones unguiculatus',
+  golden_hamster: 'Mesocricetus auratus',
+  wizard_rat: 'Rattus norvegicus',
+  detective_mouse: 'Apodemus sylvaticus',
+  acorn_squirrel: 'Sciurus carolinensis',
+  stripe_chipmunk: 'Tamias striatus',
+  king_hamster: 'Mesocricetus auratus',
+  shadow_rat: 'Rattus rattus',
+  royal_dormouse: 'Muscardinus avellanarius',
+  capy_lord: 'Hydrochoerus hydrochaeris',
+  rat_king: 'Rattus norvegicus',
+  glitch_hamster: 'Phodopus',
+};
+
+const SPECIES_SUBREDDIT = {
+  alley_rat: { sub: 'RATS', q: 'rat' },
+  cardboard_rat: { sub: 'RATS', q: 'box OR cardboard' },
+  hooded_rat: { sub: 'RATS', q: 'hooded' },
+  dumbo_rat: { sub: 'RATS', q: 'dumbo' },
+  albino_rat: { sub: 'RATS', q: 'albino OR white' },
+  wizard_rat: { sub: 'RATS', q: 'hat OR wizard OR costume' },
+  rat_king: { sub: 'RATS', q: 'crown OR king OR chonky' },
+  shadow_rat: { sub: 'RATS', q: 'black rat' },
+  pantry_mouse: { sub: 'PetMice', q: 'snack OR eating' },
+  tiny_mouse: { sub: 'PetMice', q: 'tiny OR baby' },
+  cheese_thief: { sub: 'PetMice', q: 'cheese OR snack' },
+  lab_mouse: { sub: 'PetMice', q: 'white OR albino' },
+  fancy_mouse: { sub: 'PetMice', q: 'spotted OR cute' },
+  detective_mouse: { sub: 'PetMice', q: 'curious OR peeking' },
+  sleepy_hamster: { sub: 'hamsters', q: 'sleeping OR sleepy OR nap' },
+  dwarf_hamster: { sub: 'hamsters', q: 'dwarf OR robo' },
+  golden_hamster: { sub: 'hamsters', q: 'syrian OR golden' },
+  king_hamster: { sub: 'hamsters', q: 'king OR crown OR cheeks' },
+  glitch_hamster: { sub: 'hamsters', q: 'blurry OR chaos OR weird' },
+  guinea_potato: { sub: 'guineapigs', q: 'potato OR lettuce' },
+  chinchilla_fluff: { sub: 'chinchilla', q: 'fluffy OR dust' },
+  gerbil_jumper: { sub: 'gerbil', q: 'gerbil' },
+  acorn_squirrel: { sub: 'squirrels', q: 'acorn OR nut' },
+  stripe_chipmunk: { sub: 'squirrels', q: 'chipmunk' },
+  capy_lord: { sub: 'capybara', q: 'chill OR water OR yuzu' },
+};
+
 const SPECIES_SEARCH = {
-  alley_rat: ['brown rat alley', 'Rattus norvegicus wild'],
-  pantry_mouse: ['house mouse food', 'Mus musculus eating'],
-  cardboard_rat: ['rat cardboard box', 'pet rat box'],
-  tiny_mouse: ['harvest mouse small', 'Micromys minutus'],
-  cheese_thief: ['mouse cheese', 'rat eating cheese'],
-  lab_mouse: ['white mouse albino', 'laboratory mouse white'],
-  hooded_rat: ['hooded rat pet', 'hooded rat'],
-  sleepy_hamster: ['sleeping hamster', 'hamster sleep'],
-  guinea_potato: ['guinea pig eating', 'Cavia porcellus'],
-  dumbo_rat: ['dumbo rat', 'dumbo pet rat'],
-  albino_rat: ['albino rat white', 'white pet rat'],
-  dwarf_hamster: ['roborovski dwarf hamster', 'winter white dwarf hamster'],
-  fancy_mouse: ['fancy mouse pet', 'spotted pet mouse'],
-  chinchilla_fluff: ['chinchilla fluffy', 'Chinchilla lanigera'],
+  alley_rat: ['brown rat wild', 'Rattus norvegicus'],
+  pantry_mouse: ['house mouse eating', 'Mus musculus'],
+  cardboard_rat: ['rat cardboard box', 'pet rat'],
+  tiny_mouse: ['harvest mouse', 'Micromys minutus'],
+  cheese_thief: ['mouse cheese', 'mouse eating'],
+  lab_mouse: ['white mouse', 'albino mouse'],
+  hooded_rat: ['hooded rat', 'pet rat'],
+  sleepy_hamster: ['sleeping hamster', 'hamster curled'],
+  guinea_potato: ['guinea pig', 'Cavia porcellus'],
+  dumbo_rat: ['dumbo rat', 'pet rat ears'],
+  albino_rat: ['albino rat', 'white rat'],
+  dwarf_hamster: ['roborovski dwarf hamster', 'winter white hamster'],
+  fancy_mouse: ['fancy mouse', 'pet mouse'],
+  chinchilla_fluff: ['chinchilla', 'Chinchilla lanigera'],
   gerbil_jumper: ['mongolian gerbil', 'Meriones unguiculatus'],
   golden_hamster: ['golden syrian hamster', 'Mesocricetus auratus'],
-  wizard_rat: ['pet rat cute', 'fancy rat closeup'],
-  detective_mouse: ['mouse peering curious', 'wood mouse closeup'],
-  acorn_squirrel: ['squirrel eating acorn', 'Sciurus carolinensis nut'],
-  stripe_chipmunk: ['eastern chipmunk striped', 'Tamias striatus'],
-  king_hamster: ['syrian hamster closeup', 'hamster cheeks cute'],
-  shadow_rat: ['black rat dark', 'Rattus rattus'],
+  wizard_rat: ['fancy rat closeup', 'pet rat'],
+  detective_mouse: ['wood mouse curious', 'mouse peering'],
+  acorn_squirrel: ['squirrel eating acorn', 'eastern gray squirrel'],
+  stripe_chipmunk: ['eastern chipmunk', 'Tamias striatus'],
+  king_hamster: ['syrian hamster closeup', 'hamster cheeks'],
+  shadow_rat: ['black rat', 'Rattus rattus'],
   royal_dormouse: ['hazel dormouse sleeping', 'Muscardinus avellanarius'],
-  capy_lord: ['capybara water relax', 'Hydrochoerus hydrochaeris'],
-  rat_king: ['brown rat closeup', 'fancy rat sitting'],
-  glitch_hamster: ['hamster closeup cute', 'dwarf hamster portrait'],
+  capy_lord: ['capybara water', 'Hydrochoerus hydrochaeris'],
+  rat_king: ['brown rat portrait', 'fancy rat'],
+  glitch_hamster: ['dwarf hamster closeup', 'hamster portrait'],
 };
 
 const SPECIES_FX = {
@@ -1114,61 +1185,142 @@ const SPECIES_FX = {
   golden_hamster: 'golden',
 };
 
-function pickFreshUrl(urls, recentUrls = []) {
-  if (!urls || !urls.length) return null;
+function filterFreshUrls(urls, recentUrls = []) {
+  const uniq = [...new Set((urls || []).filter((u) => /^https?:\/\//i.test(String(u || ''))))];
   const recentSet = new Set(recentUrls || []);
-  const fresh = urls.filter((u) => !recentSet.has(u));
-  return pick(fresh.length ? fresh : urls);
+  const fresh = uniq.filter((u) => !recentSet.has(u));
+  return fresh.length ? fresh : uniq;
 }
 
-async function fetchStockPhoto(query, recentUrls = []) {
-  // Optional Pexels API (activates automatically if PEXELS_API_KEY is set in Vercel)
-  if (PEXELS_API_KEY) {
-    try {
-      const r = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=18&orientation=landscape`, {
-        headers: { Authorization: PEXELS_API_KEY },
-        signal: AbortSignal.timeout(3000),
-      });
-      if (r.ok) {
-        const j = await r.json();
-        const urls = (j.photos || [])
-          .filter((p) => !BAD_WIKI_RE.test(String(p.alt || '')))
-          .map((p) => p.src?.large || p.src?.medium)
-          .filter(Boolean);
-        const hit = pickFreshUrl(urls, recentUrls);
-        if (hit) return hit;
-      }
-    } catch {}
-  }
-  // Optional Pixabay API (activates automatically if PIXABAY_API_KEY is set in Vercel)
-  if (PIXABAY_API_KEY) {
-    try {
-      const r = await fetch(`https://pixabay.com/api/?key=${encodeURIComponent(PIXABAY_API_KEY)}&q=${encodeURIComponent(query)}&image_type=photo&safesearch=true&per_page=20`, {
-        signal: AbortSignal.timeout(3000),
-      });
-      if (r.ok) {
-        const j = await r.json();
-        const urls = (j.hits || [])
-          .filter((h) => !BAD_WIKI_RE.test(String(h.tags || '')))
-          .map((h) => h.webformatURL)
-          .filter(Boolean);
-        const hit = pickFreshUrl(urls, recentUrls);
-        if (hit) return hit;
-      }
-    } catch {}
-  }
-  return null;
+function pickFreshUrl(urls, recentUrls = []) {
+  const pool = filterFreshUrls(urls, recentUrls);
+  return pool.length ? pick(pool) : null;
 }
 
-async function fetchWikiSearch(query, recentUrls = []) {
+// 1. iNaturalist Public API v1 (free, no key, real high-res wildlife rodent photos!)
+async function fetchInatCandidates(taxonName, recentUrls = []) {
+  if (!taxonName) return [];
   try {
-    const q = `${query} filetype:bitmap`;
-    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=35&gsrsearch=${encodeURIComponent(q)}&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=720&format=json`;
+    const page = rand(1, 4);
+    const url = `https://api.inaturalist.org/v1/observations?taxon_name=${encodeURIComponent(taxonName)}&photos=true&quality_grade=research&order_by=votes&per_page=24&page=${page}`;
     const res = await fetch(url, {
-      headers: { 'User-Agent': 'EutychusJrDiscordBot/3.0 (https://mikefanonly.github.io/mikes-fanclub/)' },
-      signal: AbortSignal.timeout(3500),
+      headers: { 'User-Agent': 'EutychusJrDiscordBot/4.0 (https://mikefanonly.github.io/mikes-fanclub/)' },
+      signal: AbortSignal.timeout(3200),
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    const urls = [];
+    for (const obs of (json.results || [])) {
+      const p = obs.photos && obs.photos[0];
+      if (!p || !p.url) continue;
+      // Upgrade square thumbnail URL to crisp medium/large photo
+      const hi = String(p.url).replace(/\/square\./i, '/medium.');
+      if (/^https?:\/\//i.test(hi)) urls.push(hi);
+    }
+    return filterFreshUrls(urls, recentUrls).sort(() => Math.random() - 0.5).slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
+// 2. Optional Reddit OAuth (activates automatically if REDDIT_CLIENT_ID & REDDIT_CLIENT_SECRET are set!)
+async function getRedditToken() {
+  if (!REDDIT_CLIENT_ID || !REDDIT_CLIENT_SECRET) return null;
+  const hit = cacheGet('reddit_tok');
+  if (hit) return hit;
+  try {
+    const creds = Buffer.from(`${REDDIT_CLIENT_ID}:${REDDIT_CLIENT_SECRET}`).toString('base64');
+    const res = await fetch('https://www.reddit.com/api/v1/access_token', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${creds}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': 'EutychusJrDiscordBot/4.0 by MikeFanclub',
+      },
+      body: 'grant_type=client_credentials',
+      signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) return null;
+    const j = await res.json();
+    if (!j.access_token) return null;
+    return cacheSet('reddit_tok', j.access_token, Math.max(60_000, (Number(j.expires_in || 3600) - 120) * 1000));
+  } catch {
+    return null;
+  }
+}
+
+async function fetchRedditCandidates(subDef, recentUrls = []) {
+  if (!subDef || !REDDIT_CLIENT_ID || !REDDIT_CLIENT_SECRET) return [];
+  try {
+    const tok = await getRedditToken();
+    if (!tok) return [];
+    const url = `https://oauth.reddit.com/r/${encodeURIComponent(subDef.sub)}/search?q=${encodeURIComponent(subDef.q)}&restrict_sr=1&sort=top&t=year&limit=25`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${tok}`, 'User-Agent': 'EutychusJrDiscordBot/4.0 by MikeFanclub' },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return [];
+    const j = await res.json();
+    const urls = [];
+    for (const c of (j?.data?.children || [])) {
+      const d = c.data;
+      if (!d || d.over_18 || d.is_video) continue;
+      if (BAD_WIKI_RE.test(String(d.title || ''))) continue;
+      const u = String(d.url_overridden_by_dest || d.url || '');
+      if (/^https?:\/\/i\.redd\.it\/.+\.(jpe?g|png|webp)$/i.test(u)) urls.push(u);
+    }
+    return filterFreshUrls(urls, recentUrls).sort(() => Math.random() - 0.5).slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
+// 3. Optional Pexels / Pixabay Stock APIs
+async function fetchStockCandidates(query, recentUrls = []) {
+  const out = [];
+  if (PEXELS_API_KEY) {
+    try {
+      const r = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=15&orientation=landscape`, {
+        headers: { Authorization: PEXELS_API_KEY },
+        signal: AbortSignal.timeout(2800),
+      });
+      if (r.ok) {
+        const j = await r.json();
+        for (const p of (j.photos || [])) {
+          if (!BAD_WIKI_RE.test(String(p.alt || '')) && (p.src?.large || p.src?.medium)) {
+            out.push(p.src.large || p.src.medium);
+          }
+        }
+      }
+    } catch {}
+  }
+  if (!out.length && PIXABAY_API_KEY) {
+    try {
+      const r = await fetch(`https://pixabay.com/api/?key=${encodeURIComponent(PIXABAY_API_KEY)}&q=${encodeURIComponent(query)}&image_type=photo&safesearch=true&per_page=15`, {
+        signal: AbortSignal.timeout(2800),
+      });
+      if (r.ok) {
+        const j = await r.json();
+        for (const h of (j.hits || [])) {
+          if (!BAD_WIKI_RE.test(String(h.tags || '')) && h.webformatURL) out.push(h.webformatURL);
+        }
+      }
+    } catch {}
+  }
+  return filterFreshUrls(out, recentUrls).sort(() => Math.random() - 0.5).slice(0, 5);
+}
+
+// 4. Wikimedia Commons Keyword & Category Fallback
+async function fetchWikiCandidates(query, category, recentUrls = []) {
+  try {
+    const url = query
+      ? `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=25&gsrsearch=${encodeURIComponent(`${query} filetype:bitmap`)}&prop=imageinfo&iiprop=url|size&iiurlwidth=720&format=json`
+      : `https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=${encodeURIComponent(category || 'Category:Pet_rats')}&gcmtype=file&gcmlimit=40&prop=imageinfo&iiprop=url|size&iiurlwidth=720&format=json`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'EutychusJrDiscordBot/4.0 (https://mikefanonly.github.io/mikes-fanclub/)' },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return [];
     const json = await res.json();
     const pages = Object.values(json?.query?.pages || {});
     const clean = pages
@@ -1186,35 +1338,75 @@ async function fetchWikiSearch(query, recentUrls = []) {
         return true;
       })
       .map((p) => p.imageinfo[0].thumburl || p.imageinfo[0].url);
-    return pickFreshUrl(clean, recentUrls);
+    return filterFreshUrls(clean, recentUrls).sort(() => Math.random() - 0.5).slice(0, 5);
   } catch {
-    return null;
+    return [];
   }
 }
 
-async function fetchWikiPhoto(category, recentUrls = []) {
+// 5. Gemini Vision Filter & Photo-First Species Matcher (gemini-3.5-flash-lite!)
+async function pickBestPhotoWithVision(candidateUrls, allowedSpecies, lockedSpecies = null) {
+  if (!GEMINI_API_KEY || !candidateUrls.length) return null;
+  const sample = candidateUrls.slice(0, 3);
   try {
-    const cat = category || 'Category:Pet_rats';
-    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=${encodeURIComponent(cat)}&gcmtype=file&gcmlimit=50&prop=imageinfo&iiprop=url|size&iiurlwidth=720&format=json`;
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'EutychusJrDiscordBot/3.0 (https://mikefanonly.github.io/mikes-fanclub/)' },
-      signal: AbortSignal.timeout(3500),
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    const pages = Object.values(json?.query?.pages || {});
-    const clean = pages
-      .filter((p) => {
-        const title = String(p.title || '');
-        if (!/\.(jpe?g|png)$/i.test(title)) return false;
-        if (BAD_WIKI_RE.test(title)) return false;
-        const info = p.imageinfo && p.imageinfo[0];
-        if (!info || !(info.thumburl || info.url)) return false;
-        if (info.width && info.height && (info.width < 320 || info.height < 220)) return false;
-        return true;
-      })
-      .map((p) => p.imageinfo[0].thumburl || p.imageinfo[0].url);
-    return pickFreshUrl(clean, recentUrls);
+    const fetched = await Promise.all(sample.map(async (u, idx) => {
+      try {
+        const r = await fetch(u, {
+          headers: { 'User-Agent': 'EutychusJrDiscordBot/4.0' },
+          signal: AbortSignal.timeout(2600),
+        });
+        if (!r.ok) return null;
+        const ct = (r.headers.get('content-type') || 'image/jpeg').split(';')[0];
+        if (!ct.startsWith('image/')) return null;
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length < 4000 || buf.length > 2_500_000) return null;
+        return { idx, url: u, mime: ct, b64: buf.toString('base64') };
+      } catch {
+        return null;
+      }
+    }));
+
+    const valid = fetched.filter(Boolean);
+    if (!valid.length) return null;
+
+    const speciesMenu = (lockedSpecies ? [lockedSpecies] : allowedSpecies)
+      .map((s) => `${s.id} (${s.name}: ${s.caption || s.tier})`)
+      .join('; ');
+
+    const prompt = lockedSpecies
+      ? `You are filtering rodent photos for a Discord catch game. Target species: ${lockedSpecies.id} (${lockedSpecies.name}). Look at the ${valid.length} candidate photos (indexed 0 to ${valid.length - 1}). Reject any photo that shows an empty cage, mostly human hands/faces, dead animals, cartoons/drawings, or a tiny/blurry animal. Pick the single best clear photo of the rodent matching "${lockedSpecies.name}". Return ONLY JSON: {"best_index": 0, "species_id": "${lockedSpecies.id}", "ok": true} (set "ok": false if all candidates are bad).`
+      : `You are matching real rodent photos for a Discord catch game. Look at the ${valid.length} candidate photos (indexed 0 to ${valid.length - 1}). Reject any photo showing an empty cage, mostly human hands/faces, dead animals, cartoons, or a tiny/blurry subject. Pick the single best clear photo and choose the ONE species_id from this list that genuinely fits what the rodent looks like or is doing: [${speciesMenu}]. Return ONLY JSON: {"best_index": 0, "species_id": "<exact id from list>", "ok": true} (set "ok": false if all photos are bad).`;
+
+    const parts = [{ text: prompt }];
+    for (const item of valid) {
+      parts.push({ text: `Photo ${item.idx}:` });
+      parts.push({ inline_data: { mime_type: item.mime, data: item.b64 } });
+    }
+
+    const modelsToTry = [GEMINI_VISION_MODEL, 'gemini-3.1-flash-lite'].filter((v, i, a) => v && a.indexOf(v) === i);
+    for (const model of modelsToTry) {
+      const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 120 },
+        }),
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!gRes.ok) continue;
+      const gj = await gRes.json();
+      const rawTxt = gj?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const parsed = JSON.parse(rawTxt);
+      if (parsed && parsed.ok === false) return { rejectedAll: true };
+      const chosenItem = valid.find((v) => v.idx === Number(parsed?.best_index)) || valid[0];
+      const matchedSp = lockedSpecies || allowedSpecies.find((s) => s.id === String(parsed?.species_id || '').trim());
+      return {
+        url: chosenItem.url,
+        species: matchedSp || allowedSpecies[0],
+      };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -1233,59 +1425,84 @@ function rollTier(minTier = null) {
   return allowed[0];
 }
 
-async function resolveRodentImage(origin, species, recentUrls = []) {
-  // 1. Multi-URL Custom Pool (one URL per line in staff.html -> bot rotates through them!)
-  if (species.image_url) {
-    const customPool = String(species.image_url)
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter((s) => /^https?:\/\//i.test(s));
-    const chosenCustom = pickFreshUrl(customPool, recentUrls);
-    if (chosenCustom) return { displayUrl: chosenCustom, rawUrl: chosenCustom };
+async function resolveRodentSpawn(origin, speciesAll, recentUrls, { forceTier = null, forceSpeciesId = null } = {}) {
+  const lockedSpecies = forceSpeciesId ? speciesAll.find((s) => s.id === forceSpeciesId) : null;
+  const targetTier = lockedSpecies
+    ? lockedSpecies.tier
+    : (forceTier && TIER_WEIGHTS.some((t) => t.tier === forceTier) ? forceTier : rollTier().tier);
+
+  const tierPool = speciesAll.filter((s) => s.tier === targetTier);
+  let chosen = lockedSpecies || (tierPool.length ? pick(tierPool) : pick(speciesAll));
+
+  // 1. Check Custom / Community Approved URL Pool FIRST (100% accurate, zero latency!)
+  const customPool = String(chosen.image_url || '')
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => /^https?:\/\//i.test(s));
+  if (customPool.length) {
+    const pickedCustom = pickFreshUrl(customPool, recentUrls);
+    if (pickedCustom) return { species: chosen, displayUrl: pickedCustom, rawUrl: pickedCustom };
   }
 
-  // 2. Build tailored search queries (custom non-Category wiki_category text first, then SPECIES_SEARCH, then species name)
-  const rawWikiField = String(species.wiki_category || '').trim();
+  // 2. Gather candidate real rodent photos (Reddit OAuth -> Pexels/Pixabay -> iNaturalist -> Wikimedia)
+  const sid = String(chosen.id || '').toLowerCase();
+  const rawWikiField = String(chosen.wiki_category || '').trim();
   const isWikiCat = /^Category:/i.test(rawWikiField);
-  const queries = [];
-  if (rawWikiField && !isWikiCat) queries.push(rawWikiField);
-  const mapped = SPECIES_SEARCH[String(species.id || '').toLowerCase()];
-  if (Array.isArray(mapped)) queries.push(...mapped);
-  else if (species.name) queries.push(species.name);
+  const query = (rawWikiField && !isWikiCat)
+    ? rawWikiField
+    : (SPECIES_SEARCH[sid]?.[0] || chosen.name);
+  const taxon = SPECIES_INAT_TAXON[sid] || null;
+  const subDef = SPECIES_SUBREDDIT[sid] || null;
 
-  let rawPhoto = null;
-  for (const q of queries) {
-    rawPhoto = await fetchStockPhoto(q, recentUrls);
-    if (rawPhoto) break;
-    rawPhoto = await fetchWikiSearch(q, recentUrls);
-    if (rawPhoto) break;
+  const [redditUrls, stockUrls, inatUrls] = await Promise.all([
+    fetchRedditCandidates(subDef, recentUrls),
+    fetchStockCandidates(query, recentUrls),
+    fetchInatCandidates(taxon, recentUrls),
+  ]);
+
+  let candidates = filterFreshUrls([...redditUrls, ...stockUrls, ...inatUrls], recentUrls);
+  if (candidates.length < 3) {
+    const wikiUrls = await fetchWikiCandidates(query, isWikiCat ? rawWikiField : null, recentUrls);
+    candidates = filterFreshUrls([...candidates, ...wikiUrls], recentUrls);
+  }
+  if (!candidates.length && isWikiCat) {
+    candidates = await fetchWikiCandidates(null, rawWikiField, recentUrls);
   }
 
-  // 3. Fallback to Wikimedia Category if keyword search returned empty
+  // 3. Run Gemini Vision Filter + Photo-First Species Match (if GEMINI_API_KEY is set!)
+  let rawPhoto = candidates[0] || null;
+  if (GEMINI_API_KEY && candidates.length) {
+    // Allow vision to match across all species in this tier (or locked species if forced)
+    const allowedForMatch = lockedSpecies ? [lockedSpecies] : (tierPool.length ? tierPool : [chosen]);
+    const verdict = await pickBestPhotoWithVision(candidates, allowedForMatch, lockedSpecies);
+    if (verdict && verdict.url) {
+      rawPhoto = verdict.url;
+      if (!lockedSpecies && verdict.species) chosen = verdict.species;
+    } else if (verdict && verdict.rejectedAll && candidates.length > 3) {
+      rawPhoto = candidates[3];
+    }
+  }
+
+  // 4. Fallback vector card if all external fetches failed
   if (!rawPhoto) {
-    rawPhoto = await fetchWikiPhoto(isWikiCat ? rawWikiField : 'Category:Pet_rats', recentUrls);
+    const fb = animUrl(origin, { anim: 'rodent', name: chosen.name, tier: chosen.tier, cap: chosen.caption || '' });
+    return { species: chosen, displayUrl: fb, rawUrl: fb };
   }
 
-  // 4. If still nothing, fallback vector card
-  if (!rawPhoto) {
-    const fb = animUrl(origin, { anim: 'rodent', name: species.name, tier: species.tier, cap: species.caption || '' });
-    return { displayUrl: fb, rawUrl: fb };
-  }
-
-  // 5. Auto-apply Sharp real-photo FX for fantasy/special species (Glitch, Wizard, King, Detective, Shadow, Golden)!
-  const fx = SPECIES_FX[String(species.id || '').toLowerCase()];
+  // 5. Apply clean border + color/glitch grade ONLY for special FX species (no floating hats/crowns!)
+  const fx = SPECIES_FX[String(chosen.id || '').toLowerCase()];
   if (fx) {
     const fxUrl = animUrl(origin, {
       anim: 'fx',
       fx,
       src: rawPhoto,
-      name: species.name,
-      tier: species.tier,
+      name: chosen.name,
+      tier: chosen.tier,
     });
-    return { displayUrl: fxUrl, rawUrl: rawPhoto };
+    return { species: chosen, displayUrl: fxUrl, rawUrl: rawPhoto };
   }
 
-  return { displayUrl: rawPhoto, rawUrl: rawPhoto };
+  return { species: chosen, displayUrl: rawPhoto, rawUrl: rawPhoto };
 }
 
 async function spawnWildRodent(origin, channelId, { forceTier = null, forceSpeciesId = null } = {}) {
@@ -1296,20 +1513,13 @@ async function spawnWildRodent(origin, channelId, { forceTier = null, forceSpeci
   ]);
   if (!speciesAll || !speciesAll.length) throw new Error('no rodent_species in db');
 
-  let chosen = forceSpeciesId ? speciesAll.find((s) => s.id === forceSpeciesId) : null;
-  if (!chosen) {
-    const targetTier = forceTier && TIER_WEIGHTS.some((t) => t.tier === forceTier) ? forceTier : rollTier().tier;
-    const pool = speciesAll.filter((s) => s.tier === targetTier);
-    chosen = pool.length ? pick(pool) : pick(speciesAll);
-  }
-
   const recentImgs = Array.isArray(settings.recent_imgs) ? settings.recent_imgs : [];
+  const { species: chosen, displayUrl: imgUrl, rawUrl } = await resolveRodentSpawn(origin, speciesAll, recentImgs, { forceTier, forceSpeciesId });
   const tierMeta = TIER_WEIGHTS.find((t) => t.tier === chosen.tier) || TIER_WEIGHTS[0];
-  const { displayUrl: imgUrl, rawUrl } = await resolveRodentImage(origin, chosen, recentImgs);
   const spawnId = shortId();
   const realIdx = rand(0, 2);
   const decoys = ['Shoo', 'Poke', 'Ignore', 'Sneeze'].sort(() => Math.random() - 0.5).slice(0, 2);
-  const realLabel = pick(['Grab it!', 'Catch!', 'Snatch!']);
+  const realLabel = pick(['Grab!', 'Catch!', 'Snatch!']);
 
   let decCursor = 0;
   const buttons = [0, 1, 2].map((i) => ({
@@ -1784,6 +1994,7 @@ function buildHelpPayload(viewerId, tab = 'start') {
       '• `/catalogue` shows every rodent, its exact spawn %, cheese chip value, and how many exist in the server',
       '• `/last` tells you if a rodent is waiting right now and who grabbed the last one',
       '• `/pass` tracks your **Rat Pass** XP and lets you claim free crates, scratch packs, lures, and cheese chips every level',
+      '• `/submit` lets you submit funny or spot-on rodent photos for any species (+500 cheese chips when staff approves!)',
     ].join('\n'),
     games: [
       '## Bright-Side (/earn) vs Shady (/shady)',
@@ -2267,7 +2478,7 @@ async function handleInteraction(ix, origin) {
           await sb('economy_games', { method: 'POST', body: { id: bId, user_id: uid, kind: 'bonus', state: puzzle, status: 'active' } });
           comps.push({
             type: 1,
-            components: [{ type: 2, style: 3, label: 'Bonus Puzzle! (90s)', custom_id: `bc:${bId}` }],
+            components: [{ type: 2, style: 3, label: 'Bonus (90s)', custom_id: `bc:${bId}` }],
           });
           bonusNote = `\nBonus puzzle disappears <t:${Math.floor(expMs / 1000)}:R>`;
         }
@@ -3076,6 +3287,70 @@ async function handleInteraction(ix, origin) {
           forceSpeciesId: opts.species ? opts.species.trim().toLowerCase() : null,
         });
         return reply(`spawned **${sp.species.name}** (${sp.species.tier}) in <#${chId}>.`, { ephemeral: true });
+      }
+
+      if (cmd === 'submit') {
+        const query = (opts.species || '').trim().toLowerCase();
+        const attId = opts.photo;
+        const attObj = attId ? ix.data.resolved?.attachments?.[attId] : null;
+        const rawUrl = (attObj?.url || opts.url || '').trim();
+        const note = (opts.note || '').trim().slice(0, 140);
+
+        if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+          return reply('attach a `photo` or paste a direct image `url` (https://...).', { ephemeral: true });
+        }
+
+        const [allSp, existingPending] = await Promise.all([
+          getSpeciesAll(),
+          sb(`rodent_submissions?user_id=eq.${encodeURIComponent(uid)}&status=eq.pending&select=id`),
+        ]);
+        if ((existingPending || []).length >= 5) {
+          return reply('you already have 5 pending submissions waiting for staff review!', { ephemeral: true });
+        }
+
+        const species = (allSp || []).find((s) => s.id.toLowerCase() === query || s.name.toLowerCase() === query)
+          || (allSp || []).find((s) => s.id.toLowerCase().includes(query) || s.name.toLowerCase().includes(query));
+        if (!species) {
+          return reply(`could not find species \`${opts.species}\`. check exact names in \`/catalogue\`.`, { ephemeral: true });
+        }
+
+        const imgRes = await fetch(rawUrl, { signal: AbortSignal.timeout(4500) });
+        if (!imgRes.ok) return reply('could not download that image URL.', { ephemeral: true });
+        const ct = (imgRes.headers.get('content-type') || '').toLowerCase();
+        if (!ct.startsWith('image/')) return reply('that link is not an image file (needs JPG, PNG, or WebP).', { ephemeral: true });
+        const rawBuf = Buffer.from(await imgRes.arrayBuffer());
+        if (rawBuf.length > 8_000_000) return reply('image is too large (max 8 MB).', { ephemeral: true });
+
+        const sharpMod = await import('sharp');
+        const sharp = sharpMod.default || sharpMod;
+        const resized = await sharp(rawBuf)
+          .rotate()
+          .resize(720, 720, { fit: 'inside', withoutEnlargement: true })
+          .jpeg({ quality: 82 })
+          .toBuffer();
+
+        const subId = shortId();
+        await sb('rodent_submissions', {
+          method: 'POST',
+          body: {
+            id: subId,
+            user_id: uid,
+            username: uname,
+            species_id: species.id,
+            species_name: species.name,
+            image_b64: resized.toString('base64'),
+            mime_type: 'image/jpeg',
+            note: note || null,
+            status: 'pending',
+            reward_chips: 500,
+          },
+        });
+
+        const previewUrl = `${origin}/api/chips?sub=${subId}`;
+        return reply(
+          `Submitted your photo for **${species.name}** (${species.tier.toUpperCase()})! Staff can review it on the dashboard - if approved, it joins the live spawn pool and you automatically earn **+500 cheese chips + 120 Rat Pass XP**.`,
+          { title: 'Photo Submitted for Review', image: previewUrl, ephemeral: true }
+        );
       }
 
       if (cmd === 'catalogue') {
