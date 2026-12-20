@@ -1,6 +1,5 @@
-// Staff Control Panel API for Eutychus Jr. v6
-// Discord OAuth2 + live role verification, CORS for mikes-fanclub GitHub Pages,
-// 1-click Auto-Sync Application Emojis, and 1-click Auto-Create Shop Roles.
+// Staff Control Panel API for Eutychus Jr. v8
+// Discord OAuth2 + live role verification, CORS for mikes-fanclub GitHub Pages, and emoji sync.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
@@ -23,13 +22,6 @@ const ALLOWED_ORIGINS = [
 const ALL_GAMES = [
   'daily', 'burrow', 'work', 'forage', 'dig', 'haggle', 'kitchen', 'unscramble', 'math', 'trivia',
   'crime', 'rob', 'heist', 'duel', 'blackjack', 'cups', 'safecrack', 'roulette', 'coinflip', 'dice', 'slots', 'mousetrap',
-];
-
-const SHOP_ROLE_DEFS = [
-  { id: 'role_tycoon', name: 'Cheese Tycoon', color: 0xffb703 },
-  { id: 'role_burrow_boss', name: 'Burrow Boss', color: 0x14b8a6 },
-  { id: 'role_kingpin', name: 'Alley Kingpin', color: 0xa855f7 },
-  { id: 'role_billionaire', name: 'Cheese Billionaire', color: 0xffe066 },
 ];
 
 // Built-in Application Emoji pack: pulls your Mike's Fanclub sprites + clean SVG icons (auto-resized under 256 KiB!)
@@ -187,40 +179,6 @@ async function logMod(row) {
   await sb('mod_cases', { method: 'POST', body: row }).catch(() => {});
 }
 
-async function autoCreateShopRoles() {
-  const [existingRolesRes, dbRoles] = await Promise.all([
-    fetch(`https://discord.com/api/v10/guilds/${DEFAULT_GUILD}/roles`, { headers: { Authorization: `Bot ${BOT_TOKEN}` } }),
-    sb('shop_items?category=eq.roles&select=id,role_id'),
-  ]);
-  if (!existingRolesRes.ok) throw new Error('could not read Discord roles (check Manage Roles permission)');
-  const guildRoles = await existingRolesRes.json();
-  const dbMap = Object.fromEntries((dbRoles || []).map((r) => [r.id, r.role_id]));
-  const made = [];
-
-  for (const def of SHOP_ROLE_DEFS) {
-    let roleId = dbMap[def.id];
-    const exists = roleId && guildRoles.some((r) => r.id === roleId);
-    if (!exists) {
-      const byName = guildRoles.find((r) => r.name.toLowerCase() === def.name.toLowerCase());
-      if (byName) {
-        roleId = byName.id;
-      } else {
-        const cr = await fetch(`https://discord.com/api/v10/guilds/${DEFAULT_GUILD}/roles`, {
-          method: 'POST',
-          headers: { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: def.name, color: def.color, hoist: false, mentionable: false }),
-        });
-        const created = await cr.json();
-        if (!cr.ok) throw new Error(`failed creating ${def.name}: ${created?.message || cr.status}`);
-        roleId = created.id;
-      }
-      await sb(`shop_items?id=eq.${encodeURIComponent(def.id)}`, { method: 'PATCH', body: { role_id: roleId } });
-    }
-    made.push(def.name);
-  }
-  return made;
-}
-
 async function syncBotApplicationEmojis() {
   const sharpMod = await import('sharp');
   const sharp = sharpMod.default || sharpMod;
@@ -259,6 +217,18 @@ async function syncBotApplicationEmojis() {
       });
       if (up.ok) uploaded++;
     } catch {}
+  }
+  // Fetch final emoji list and cache IDs in Supabase economy_meta so the bot never blocks on Discord API
+  const finalRes = await fetch(`https://discord.com/api/v10/applications/${APP_ID}/emojis`, {
+    headers: { Authorization: `Bot ${BOT_TOKEN}` },
+  });
+  if (finalRes.ok) {
+    const finalJson = await finalRes.json();
+    const map = {};
+    for (const e of (finalJson.items || [])) {
+      map[e.name] = { id: e.id, name: e.name, animated: Boolean(e.animated) };
+    }
+    await setMeta('app_emojis', map);
   }
   return { uploaded, skipped, total: BOT_EMOJI_DEFS.length };
 }
@@ -328,7 +298,7 @@ export async function GET(request) {
 
   try {
     const [users, cases, settings, crown, shopItems, species, spawns] = await Promise.all([
-      sb('economy_users?select=user_id,username,wallet,vault,vault_cap,karma,bounty,burrow_level,total_catches,fastest_catch_ms,frozen,frozen_reason,bypass_cooldowns,pass_level,updated_at&order=wallet.desc&limit=100'),
+      sb('economy_users?select=user_id,username,wallet,vault,vault_cap,karma,bounty,burrow_level,total_catches,fastest_catch_ms,frozen,frozen_reason,bypass_cooldowns,pass_level,daily_earn_log,updated_at&order=wallet.desc&limit=100'),
       sb('mod_cases?select=*&order=created_at.desc&limit=40'),
       getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {}, catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null }),
       getMeta('crown', { holder_id: null, holder_name: null, price: 2000, steals: 0 }),
@@ -339,12 +309,23 @@ export async function GET(request) {
 
     const totalChips = (users || []).reduce((s, u) => s + Number(u.wallet || 0) + Number(u.vault || 0), 0);
     const totalCatches = (users || []).reduce((s, u) => s + Number(u.total_catches || 0), 0);
+    const todayKey = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    const todayBySrc = { earn: 0, shady: 0, catch: 0, crates: 0, market: 0 };
+    for (const u of (users || [])) {
+      const d = u.daily_earn_log && u.daily_earn_log[todayKey];
+      if (d && typeof d === 'object') {
+        for (const k of Object.keys(todayBySrc)) todayBySrc[k] += Number(d[k] || 0);
+      }
+    }
+    const todayTotal = Object.values(todayBySrc).reduce((a, b) => a + b, 0);
+    const waitingSpawn = (spawns || []).find((s) => !s.caught_by) || null;
 
     return jsonRes(request, {
       ok: true,
       role: auth.role,
       staffUser: { id: auth.user.id, username: auth.user.username, avatar: auth.user.avatar },
-      stats: { members: (users || []).length, totalChips, totalCatches, activeCases: (cases || []).length },
+      stats: { members: (users || []).length, totalChips, totalCatches, activeCases: (cases || []).length, todayTotal, todayBySrc },
+      waitingSpawn,
       crown,
       settings,
       allGames: ALL_GAMES,
@@ -435,11 +416,6 @@ export async function POST(request) {
       return jsonRes(request, { ok: true, msg: `Cooldown bypass ${body.enabled ? 'ON' : 'OFF'} for ${uid}` });
     }
 
-    if (action === 'setup_roles') {
-      const made = await autoCreateShopRoles();
-      return jsonRes(request, { ok: true, msg: `Roles ready: ${made.join(', ')}` });
-    }
-
     if (action === 'sync_emojis') {
       const res = await syncBotApplicationEmojis();
       return jsonRes(request, { ok: true, msg: `Synced bot emojis: ${res.uploaded} added, ${res.skipped} already there` });
@@ -466,6 +442,41 @@ export async function POST(request) {
       if (body.burrow_level !== undefined) patch.burrow_level = Math.max(0, Math.min(3, Number(body.burrow_level)));
       await sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, { method: 'PATCH', body: patch });
       return jsonRes(request, { ok: true, msg: 'Saved player' });
+    }
+
+    if (action === 'clear_stuck_spawn') {
+      const settings = await getMeta('settings', { catch_channel_id: '' });
+      const chId = (body.channelId || settings.catch_channel_id || '').trim();
+      const filter = chId ? `channel_id=eq.${encodeURIComponent(chId)}&caught_by=is.null` : 'caught_by=is.null';
+      await sb(`rodent_spawns?${filter}`, {
+        method: 'PATCH',
+        body: { caught_by: 'cleared', caught_by_name: 'admin cleared', caught_at: new Date().toISOString() },
+      });
+      settings.next_spawn_at = null;
+      await setMeta('settings', settings);
+      return jsonRes(request, { ok: true, msg: 'Cleared stuck waiting spawn and reset timer' });
+    }
+
+    if (action === 'wipe_user') {
+      if (!uid) return jsonRes(request, { ok: false, error: 'missing userId' }, 400);
+      await Promise.all([
+        sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, {
+          method: 'PATCH',
+          body: {
+            wallet: 100, vault: 0, vault_cap: 2500, karma: 0, bounty: 0, burrow_level: 0,
+            daily_streak: 0, padlocks: 0, lucky_crumbs: 0, fake_alibis: 0,
+            bolt_cutters: 0, loaded_dice: 0, tax_dodges: 0, top_hat: false,
+            stinky_until: null, magnet_until: null, ghost_cloak_until: null,
+            portfolio: {}, items: {}, squad: [], achievements: [],
+            pass_xp: 0, pass_level: 0, pass_claimed: 0,
+            total_catches: 0, fastest_catch_ms: null, slowest_catch_ms: null,
+            purchase_counts: {}, daily_earn_log: {}, stats: {},
+            updated_at: new Date().toISOString(),
+          },
+        }),
+        sb(`user_rodents?user_id=eq.${encodeURIComponent(uid)}`, { method: 'DELETE' }),
+      ]);
+      return jsonRes(request, { ok: true, msg: `Fully wiped ${uid} (wallet, zoo, pass, badges, stats)` });
     }
 
     if (action === 'reset_cd') {
