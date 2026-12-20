@@ -414,7 +414,7 @@ function brightFrame(W, H, tag, accent, body, shimmerFrame = -1) {
     ${shimmerSweep(W, H, shimmerFrame, '#ffffff')}
     <rect x="20" y="16" width="${Math.min(W - 140, Math.max(120, tag.length * 8.2 + 28))}" height="24" rx="12" fill="#241608"/>
     <text x="34" y="32" fill="#ffe066" font-size="11" font-weight="800" letter-spacing="1.2" font-family="sans-serif">${esc(tag)}</text>
-    <text x="${W - 22}" y="${H - 14}" text-anchor="end" fill="#92400e" font-size="9.5" font-weight="800" font-family="sans-serif">MIKES FANCLUB</text>
+    <text x="${W - 22}" y="${H - 14}" text-anchor="end" fill="#6b340a" font-size="10" font-weight="800" font-family="sans-serif">MIKES FANCLUB</text>
     ${body}
   </svg>`;
 }
@@ -928,11 +928,11 @@ function buildWalletGifFrames(data) {
     if (q > 0) stockVal += q * getStockPriceAt(s, hr, data.biasMap);
   }
 
-  const cardBg = isOutlaw ? '#201811' : '#fffdf8';
-  const cardStroke = isOutlaw ? '#4a3623' : '#e4cfa6';
-  const ink = isOutlaw ? '#fff8eb' : '#241608';
-  const muted = isOutlaw ? '#bfa98e' : '#785630';
-  const accent = karma >= 5 ? '#16a34a' : isOutlaw ? '#c084fc' : '#f59e0b';
+  const cardBg = isOutlaw ? '#201811' : '#fffcf5';
+  const cardStroke = isOutlaw ? '#573f29' : '#c9a66b';
+  const ink = isOutlaw ? '#fff8eb' : '#1f1307';
+  const muted = isOutlaw ? '#c8b39a' : '#5e4120';
+  const accent = karma >= 5 ? '#15803d' : isOutlaw ? '#c084fc' : '#d97706';
   const karmaStr = karma >= 5 ? `HONEST (${karma})` : isOutlaw ? `OUTLAW (${karma})` : `NEUTRAL (${karma})`;
 
   const avatarBlock = data.avatarUri
@@ -969,7 +969,7 @@ function buildWalletGifFrames(data) {
 
     <rect x="28" y="138" width="224" height="90" rx="14" fill="${cardBg}" stroke="${cardStroke}" stroke-width="1.5"/>
     <text x="44" y="162" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">WALLET (CHEESE CHIPS)</text>
-    <text x="44" y="208" fill="${isOutlaw ? '#ffe066' : '#d97706'}" font-size="30" font-weight="800" font-family="sans-serif">${num(wallet)}</text>
+    <text x="44" y="208" fill="${isOutlaw ? '#ffe066' : '#b45309'}" font-size="30" font-weight="800" font-family="sans-serif">${num(wallet)}</text>
 
     <rect x="268" y="138" width="224" height="90" rx="14" fill="${cardBg}" stroke="${cardStroke}" stroke-width="1.5"/>
     <text x="284" y="162" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">VAULT</text>
@@ -1000,105 +1000,140 @@ function buildWalletGifFrames(data) {
   return { frames, W, H, repeat: 0 };
 }
 
-function buildShopOverviewSvg(data) {
-  const W = 740;
-  const items = (data.shopItems || []).slice(0, 6);
-  const H = 136 + Math.max(1, items.length) * 54;
-  const rows = items.map((it, i) => {
-    const y = 78 + i * 52;
-    const stockTxt = Number(it.stock) < 0 ? 'IN STOCK' : `${it.stock} LEFT`;
-    return `
-      <rect x="26" y="${y}" width="${W - 52}" height="44" rx="11" fill="#fffdf8" stroke="#e4cfa6" stroke-width="1.5"/>
-      <text x="44" y="${y + 19}" fill="#241608" font-size="14.5" font-weight="800" font-family="sans-serif">${esc(it.name)} [${esc(stockTxt)}]</text>
-      <text x="44" y="${y + 36}" fill="#785630" font-size="11.5" font-weight="600" font-family="sans-serif">${esc(String(it.description || '').slice(0, 62))}</text>
-      <text x="${W - 42}" y="${y + 27}" text-anchor="end" fill="#d97706" font-size="14.5" font-weight="800" font-family="sans-serif">${num(it.price)} CC</text>
-    `;
-  }).join('');
-  return brightFrame(W, H, 'MIKES CHEESE SHOP  |  RUN /SHOP', '#f59e0b', rows || '<text x="32" y="114" fill="#785630" font-size="15" font-family="sans-serif">OPEN /SHOP TO BROWSE ALL SHELVES</text>');
-}
-
 // ===== INVENTORY / SHOP BANNER / INTERACTIVE BOARDS (Wide 640px, Bright for Positive, Dark for Shady!) =====
 function buildInvFrames(sp) {
-  const W = 640, H = 266;
+  const W = 640, H = 248;
   const tab = (sp.get('tab') || 'items').toLowerCase();
   const name = (sp.get('n') || 'member').slice(0, 18);
   const dark = sp.get('dark') === '1';
   const fwrap = (tag, accent, body, sf) => (dark ? darkFrame(W, H, tag, accent, body, sf) : brightFrame(W, H, tag, accent, body, sf));
-  const ink = dark ? '#fff8eb' : '#241608';
-  const muted = dark ? '#bfa98e' : '#785630';
-  const boxBg = dark ? '#201811' : '#fffdf8';
-  const boxStroke = dark ? '#4a3623' : '#e4cfa6';
+  const ink = dark ? '#fff8eb' : '#1f1307';
+  const muted = dark ? '#c8b39a' : '#5e4120';
+  const boxBg = dark ? '#201811' : '#fffcf5';
+  const boxStroke = dark ? '#523c27' : '#c9a66b';
 
   if (tab === 'zoo') {
     const disc = Number(sp.get('disc') || 0), tot = Math.max(1, Number(sp.get('tot') || 24));
-    const cat = Number(sp.get('cat') || 0), score = Number(sp.get('sc') || 0);
+    const cat = Number(sp.get('cat') || 0), val = Number(sp.get('val') || 0);
     const fast = sp.get('fast') || '-';
-    const barW = Math.round(390 * clamp(disc / tot, 0, 1));
+    const barW = Math.round(396 * clamp(disc / tot, 0, 1));
     const body = `
-      <circle cx="110" cy="144" r="58" fill="${boxBg}" stroke="#0284c7" stroke-width="3"/>
-      ${iconRat(110, 146, 1.75)}
-      <text x="200" y="84" fill="${muted}" font-size="12" font-weight="800" font-family="sans-serif">RODENT DEX PROGRESS</text>
-      <text x="590" y="84" text-anchor="end" fill="#0284c7" font-size="14" font-weight="800" font-family="sans-serif">${disc} / ${tot} SPECIES</text>
-      <rect x="200" y="96" width="390" height="14" rx="7" fill="${boxStroke}"/>
-      <rect x="200" y="96" width="${barW}" height="14" rx="7" fill="#0284c7"/>
-      <rect x="200" y="130" width="122" height="82" rx="12" fill="${boxBg}" stroke="${boxStroke}"/>
-      <text x="214" y="154" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">CAUGHT</text>
-      <text x="214" y="192" fill="${ink}" font-size="26" font-weight="800" font-family="sans-serif">${num(cat)}</text>
-      <rect x="334" y="130" width="122" height="82" rx="12" fill="${boxBg}" stroke="${boxStroke}"/>
-      <text x="348" y="154" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">SCORE</text>
-      <text x="348" y="192" fill="#d97706" font-size="24" font-weight="800" font-family="sans-serif">${num(score)}</text>
-      <rect x="468" y="130" width="122" height="82" rx="12" fill="${boxBg}" stroke="${boxStroke}"/>
-      <text x="482" y="154" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">FASTEST</text>
-      <text x="482" y="192" fill="#16a34a" font-size="21" font-weight="800" font-family="sans-serif">${esc(fast)}</text>
+      <circle cx="104" cy="136" r="54" fill="${boxBg}" stroke="#0284c7" stroke-width="3"/>
+      ${iconRat(104, 138, 1.65)}
+      <text x="192" y="78" fill="${muted}" font-size="12" font-weight="800" font-family="sans-serif">RODENT DEX PROGRESS</text>
+      <text x="588" y="78" text-anchor="end" fill="#0284c7" font-size="13.5" font-weight="800" font-family="sans-serif">${disc} / ${tot} SPECIES</text>
+      <rect x="192" y="90" width="396" height="14" rx="7" fill="${boxStroke}"/>
+      <rect x="192" y="90" width="${barW}" height="14" rx="7" fill="#0284c7"/>
+      <rect x="192" y="122" width="124" height="80" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+      <text x="206" y="146" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">CAUGHT</text>
+      <text x="206" y="182" fill="${ink}" font-size="25" font-weight="800" font-family="sans-serif">${num(cat)}</text>
+      <rect x="328" y="122" width="124" height="80" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+      <text x="342" y="146" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">ZOO VALUE</text>
+      <text x="342" y="182" fill="#d97706" font-size="22" font-weight="800" font-family="sans-serif">${num(val)}</text>
+      <rect x="464" y="122" width="124" height="80" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+      <text x="478" y="146" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">FASTEST</text>
+      <text x="478" y="182" fill="#15803d" font-size="20" font-weight="800" font-family="sans-serif">${esc(fast)}</text>
     `;
-    return { W, H, repeat: 0, frames: [0, 1, 2, 3].map((f) => ({ delay: 800, svg: fwrap(`${name}  -  RODENT ZOO`, '#0284c7', body, f) })) };
+    return { W, H, repeat: 0, frames: [0, 1, 2, 3].map((f) => ({ delay: 780, svg: fwrap(`${name}  |  RODENT ZOO`, '#0284c7', body, f) })) };
+  }
+
+  if (tab === 'pass') {
+    const lvl = Number(sp.get('lvl') || 0);
+    const xp = Number(sp.get('xp') || 0), maxXp = Math.max(1, Number(sp.get('max') || 550));
+    const uncl = Number(sp.get('uncl') || 0);
+    const nxt = (sp.get('nxt') || 'Crate + Cheese Chips').slice(0, 34);
+    const accent = uncl > 0 ? '#ffb703' : '#38bdf8';
+    const frames = [0, 1, 2, 3].map((f) => {
+      const bob = f % 2 === 0 ? -2 : 2;
+      const barW = Math.round(396 * clamp(xp / maxXp, 0, 1));
+      return {
+        delay: 780,
+        svg: darkFrame(W, H, `RAT PASS  |  LEVEL ${lvl}`, accent, `
+          <circle cx="102" cy="${134 + bob}" r="52" fill="#24190e" stroke="${accent}" stroke-width="3"/>
+          ${iconCheese(102, 136 + bob, 1.25)}
+          <text x="188" y="84" fill="#ffe066" font-size="24" font-weight="800" font-family="sans-serif">LEVEL ${lvl}${uncl > 0 ? `  (${uncl} READY!)` : ''}</text>
+          <rect x="188" y="102" width="396" height="20" rx="10" fill="#2c2117"/>
+          <rect x="188" y="102" width="${barW}" height="20" rx="10" fill="${accent}"/>
+          <text x="188" y="148" fill="#fff8eb" font-size="16" font-weight="800" font-family="sans-serif">${num(xp)} / ${num(maxXp)} XP</text>
+          <text x="188" y="184" fill="#c8b39a" font-size="13" font-weight="700" font-family="sans-serif">NEXT REWARD: ${esc(nxt)}</text>
+        `, f),
+      };
+    });
+    return { W, H, repeat: 0, frames };
   }
 
   if (tab === 'ach') {
-    const unlocked = Number(sp.get('u') || 0), total = Math.max(1, Number(sp.get('t2') || 16));
+    const unlocked = Number(sp.get('u') || 0), total = Math.max(1, Number(sp.get('t2') || 20));
     const hid = Number(sp.get('h') || 0);
     const barW = Math.round(576 * clamp(unlocked / total, 0, 1));
-    const badges = Array.from({ length: Math.min(8, total) }, (_, i) => {
+    const badges = Array.from({ length: 8 }, (_, i) => {
       const bx = 32 + i * 74;
       const on = i < Math.round((unlocked / total) * 8);
-      return `<rect x="${bx}" y="78" width="64" height="68" rx="12" fill="${on ? (dark ? '#332414' : '#fef3c7') : boxBg}" stroke="${on ? '#ffb703' : boxStroke}" stroke-width="${on ? 2.5 : 1.5}"/>
-        ${on ? iconCrown(bx + 32, 112, 0.72) : `<circle cx="${bx + 32}" cy="112" r="10" fill="${boxStroke}"/>`}`;
+      return `<rect x="${bx}" y="70" width="64" height="66" rx="12" fill="${on ? (dark ? '#332414' : '#fef3c7') : boxBg}" stroke="${on ? '#d97706' : boxStroke}" stroke-width="${on ? 2.5 : 1.5}"/>
+        ${on ? iconCrown(bx + 32, 103, 0.72) : `<circle cx="${bx + 32}" cy="103" r="9" fill="${boxStroke}"/>`}`;
     }).join('');
     const body = `
       ${badges}
-      <rect x="32" y="168" width="576" height="14" rx="7" fill="${boxStroke}"/>
-      <rect x="32" y="168" width="${barW}" height="14" rx="7" fill="#16a34a"/>
-      <text x="32" y="218" fill="${ink}" font-size="22" font-weight="800" font-family="sans-serif">${unlocked} / ${total} UNLOCKED</text>
-      <text x="608" y="218" text-anchor="end" fill="#9333ea" font-size="14" font-weight="800" font-family="sans-serif">SECRET FOUND: ${hid} / 5</text>
+      <rect x="32" y="156" width="576" height="14" rx="7" fill="${boxStroke}"/>
+      <rect x="32" y="156" width="${barW}" height="14" rx="7" fill="#16a34a"/>
+      <text x="32" y="206" fill="${ink}" font-size="22" font-weight="800" font-family="sans-serif">${unlocked} / ${total} BADGES UNLOCKED</text>
+      <text x="608" y="206" text-anchor="end" fill="#9333ea" font-size="14" font-weight="800" font-family="sans-serif">SECRETS: ${hid} / 6</text>
     `;
-    return { W, H, repeat: 0, frames: [0, 1, 2, 3].map((f) => ({ delay: 820, svg: fwrap(`${name}  -  ACHIEVEMENTS`, '#16a34a', body, f) })) };
+    return { W, H, repeat: 0, frames: [0, 1, 2, 3].map((f) => ({ delay: 800, svg: fwrap(`${name}  |  BADGES`, '#16a34a', body, f) })) };
+  }
+
+  if (tab === 'stats') {
+    const today = Number(sp.get('td') || 0);
+    const earnT = Number(sp.get('et') || 0), shadyT = Number(sp.get('st') || 0), catchT = Number(sp.get('ct') || 0), otherT = Number(sp.get('ot') || 0);
+    const maxV = Math.max(1, earnT, shadyT, catchT, otherT);
+    const bars = [
+      { lbl: 'EARN', val: earnT, col: '#16a34a' },
+      { lbl: 'SHADY', val: shadyT, col: '#c084fc' },
+      { lbl: 'CATCH', val: catchT, col: '#0284c7' },
+      { lbl: 'OTHER', val: otherT, col: '#d97706' },
+    ];
+    const barRows = bars.map((b, i) => {
+      const y = 104 + i * 30;
+      const bw = Math.round(280 * (b.val / maxV));
+      return `
+        <text x="34" y="${y + 13}" fill="${muted}" font-size="12" font-weight="800" font-family="sans-serif">${b.lbl}</text>
+        <rect x="114" y="${y}" width="280" height="16" rx="8" fill="${boxStroke}"/>
+        <rect x="114" y="${y}" width="${Math.max(b.val > 0 ? 12 : 0, bw)}" height="16" rx="8" fill="${b.col}"/>
+        <text x="408" y="${y + 13}" fill="${ink}" font-size="13" font-weight="800" font-family="sans-serif">+${num(b.val)} CC</text>
+      `;
+    }).join('');
+    const body = `
+      <text x="34" y="80" fill="${ink}" font-size="22" font-weight="800" font-family="sans-serif">TODAY EARNED: +${num(today)} CHEESE CHIPS</text>
+      ${barRows}
+    `;
+    return { W, H, repeat: 0, frames: [0, 1, 2, 3].map((f) => ({ delay: 800, svg: fwrap(`${name}  |  DAILY ANALYSIS`, '#d97706', body, f) })) };
   }
 
   const wallet = Number(sp.get('w') || 0), vault = Number(sp.get('v') || 0);
   const crates = Number(sp.get('cr') || 0), lures = Number(sp.get('lu') || 0), gear = Number(sp.get('gr') || 0);
   const body = `
-    <g transform="translate(104,142)">
-      <rect x="-44" y="-36" width="88" height="72" rx="14" fill="${dark ? '#2b1e10' : '#fef3c7'}" stroke="#f59e0b" stroke-width="3"/>
-      <line x1="-44" y1="-8" x2="44" y2="-8" stroke="#f59e0b" stroke-width="3"/>
+    <g transform="translate(104,134)">
+      <rect x="-44" y="-36" width="88" height="72" rx="14" fill="${dark ? '#2b1e10' : '#fef3c7'}" stroke="#d97706" stroke-width="3"/>
+      <line x1="-44" y1="-8" x2="44" y2="-8" stroke="#d97706" stroke-width="3"/>
       <rect x="-12" y="-16" width="24" height="16" rx="4" fill="#ffb703"/>
     </g>
-    <rect x="192" y="60" width="200" height="74" rx="12" fill="${boxBg}" stroke="${boxStroke}"/>
-    <text x="208" y="83" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">WALLET (CHEESE CHIPS)</text>
-    <text x="208" y="118" fill="#d97706" font-size="26" font-weight="800" font-family="sans-serif">${num(wallet)}</text>
-    <rect x="406" y="60" width="200" height="74" rx="12" fill="${boxBg}" stroke="${boxStroke}"/>
-    <text x="422" y="83" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">VAULT</text>
-    <text x="422" y="118" fill="${ink}" font-size="26" font-weight="800" font-family="sans-serif">${num(vault)}</text>
-    <rect x="192" y="146" width="130" height="74" rx="12" fill="${boxBg}" stroke="${boxStroke}"/>
-    <text x="206" y="168" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">GEAR</text>
-    <text x="206" y="204" fill="${ink}" font-size="24" font-weight="800" font-family="sans-serif">${gear}</text>
-    <rect x="334" y="146" width="130" height="74" rx="12" fill="${boxBg}" stroke="${boxStroke}"/>
-    <text x="348" y="168" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">CRATES</text>
-    <text x="348" y="204" fill="#9333ea" font-size="24" font-weight="800" font-family="sans-serif">${crates}</text>
-    <rect x="476" y="146" width="130" height="74" rx="12" fill="${boxBg}" stroke="${boxStroke}"/>
-    <text x="490" y="168" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">LURES</text>
-    <text x="490" y="204" fill="#16a34a" font-size="24" font-weight="800" font-family="sans-serif">${lures}</text>
+    <rect x="192" y="54" width="200" height="72" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+    <text x="208" y="76" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">WALLET (CHEESE CHIPS)</text>
+    <text x="208" y="110" fill="#b45309" font-size="25" font-weight="800" font-family="sans-serif">${num(wallet)}</text>
+    <rect x="406" y="54" width="200" height="72" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+    <text x="422" y="76" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">VAULT</text>
+    <text x="422" y="110" fill="${ink}" font-size="25" font-weight="800" font-family="sans-serif">${num(vault)}</text>
+    <rect x="192" y="138" width="130" height="72" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+    <text x="206" y="160" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">GEAR</text>
+    <text x="206" y="196" fill="${ink}" font-size="23" font-weight="800" font-family="sans-serif">${gear}</text>
+    <rect x="334" y="138" width="130" height="72" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+    <text x="348" y="160" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">PACKS</text>
+    <text x="348" y="196" fill="#9333ea" font-size="23" font-weight="800" font-family="sans-serif">${crates}</text>
+    <rect x="476" y="138" width="130" height="72" rx="12" fill="${boxBg}" stroke="${boxStroke}" stroke-width="1.5"/>
+    <text x="490" y="160" fill="${muted}" font-size="11" font-weight="800" font-family="sans-serif">LURES</text>
+    <text x="490" y="196" fill="#15803d" font-size="23" font-weight="800" font-family="sans-serif">${lures}</text>
   `;
-  return { W, H, repeat: 0, frames: [0, 1, 2, 3].map((f) => ({ delay: 820, svg: fwrap(`${name}  -  INVENTORY`, '#f59e0b', body, f) })) };
+  return { W, H, repeat: 0, frames: [0, 1, 2, 3].map((f) => ({ delay: 800, svg: fwrap(`${name}  |  INVENTORY`, '#d97706', body, f) })) };
 }
 
 function buildShopViewFrames(sp) {
@@ -1430,6 +1465,88 @@ function buildPassCardFrames(sp) {
   return { frames, W, H, repeat: 0 };
 }
 
+
+// ===== 3-SLOT RODENT SQUAD CARD (640x250, Animated Shimmer) =====
+function buildSquadViewFrames(sp) {
+  const W = 640, H = 250;
+  const owner = (sp.get('n') || 'member').slice(0, 18);
+  const totalPwr = Number(sp.get('pwr') || 0);
+  const slots = [0, 1, 2].map((i) => {
+    const raw = sp.get(`s${i}`) || '';
+    const [nm, tier, pwr] = raw.split('|');
+    return { name: nm || 'EMPTY SLOT', tier: (tier || '').toLowerCase(), pwr: Number(pwr || 0), empty: !nm };
+  });
+
+  const cards = slots.map((s, i) => {
+    const bx = 28 + i * 198;
+    const col = s.empty ? '#4a3623' : (TIER_COLORS[s.tier] || '#ffb703');
+    return `
+      <rect x="${bx}" y="66" width="186" height="122" rx="14" fill="#201811" stroke="${col}" stroke-width="2.5"/>
+      <text x="${bx + 93}" y="90" text-anchor="middle" fill="${col}" font-size="11" font-weight="800" font-family="sans-serif">${s.empty ? `SLOT ${i + 1}` : esc(s.tier.toUpperCase())}</text>
+      ${s.empty ? `<circle cx="${bx + 93}" cy="126" r="16" fill="#2e2217"/>` : iconRat(bx + 93, 126, 0.95)}
+      <text x="${bx + 93}" y="164" text-anchor="middle" fill="#fff8eb" font-size="12.5" font-weight="800" font-family="sans-serif">${esc(s.name.slice(0, 14))}</text>
+      <text x="${bx + 93}" y="181" text-anchor="middle" fill="#ffe066" font-size="11" font-weight="800" font-family="sans-serif">${s.empty ? '-' : `PWR ${s.pwr}`}</text>
+    `;
+  }).join('');
+
+  return {
+    W, H, repeat: 0,
+    frames: [0, 1, 2, 3].map((f) => ({
+      delay: 800,
+      svg: darkFrame(W, H, `${owner}  |  RODENT SQUAD`, '#ffb703', `
+        ${cards}
+        <text x="28" y="222" fill="#ffe066" font-size="18" font-weight="800" font-family="sans-serif">TOTAL SQUAD POWER: ${num(totalPwr)}</text>
+      `, f),
+    })),
+  };
+}
+
+// ===== /LAST SPAWN STATUS CARD (640x210, Pulsing Alert or Last Catch) =====
+function buildLastCardFrames(sp) {
+  const W = 640, H = 210;
+  const waiting = sp.get('w') === '1';
+  const name = (sp.get('n') || 'Wild Rodent').slice(0, 22);
+  const tier = (sp.get('t') || 'common').toUpperCase();
+  const by = (sp.get('by') || 'member').slice(0, 18);
+  const ms = sp.get('ms') || '-';
+  const ago = sp.get('ago') || 'just now';
+  const win = sp.get('win') || '12-15M';
+
+  if (waiting) {
+    return {
+      W, H, repeat: 0,
+      frames: [0, 1, 2, 3].map((f) => {
+        const ring = 44 + (f % 2) * 8;
+        return {
+          delay: 620,
+          svg: darkFrame(W, H, 'WILD RODENT WAITING NOW!', '#ffb703', `
+            <circle cx="96" cy="116" r="${ring}" fill="none" stroke="#ffb703" stroke-width="3" opacity="${f % 2 === 0 ? 0.8 : 0.35}"/>
+            <circle cx="96" cy="116" r="40" fill="#24190e" stroke="#ffe066" stroke-width="2.5"/>
+            ${iconRat(96, 118, 1.25)}
+            <text x="168" y="96" fill="#ffe066" font-size="25" font-weight="800" font-family="sans-serif">${esc(name)}</text>
+            <text x="168" y="130" fill="#fff8eb" font-size="15" font-weight="700" font-family="sans-serif">SPAWNED ${esc(ago.toUpperCase())}  |  STILL UNCAUGHT!</text>
+            <text x="168" y="162" fill="#34d399" font-size="13.5" font-weight="800" font-family="sans-serif">GO GRAB IT IN THE CATCH CHANNEL</text>
+          `, f),
+        };
+      }),
+    };
+  }
+
+  return {
+    W, H, repeat: 0,
+    frames: [0, 1, 2, 3].map((f) => ({
+      delay: 820,
+      svg: brightFrame(W, H, `LAST CATCH  |  WINDOW ${win}`, '#16a34a', `
+        <circle cx="96" cy="116" r="44" fill="#fffcf5" stroke="#16a34a" stroke-width="3"/>
+        ${iconRat(96, 118, 1.3)}
+        <text x="168" y="92" fill="#1f1307" font-size="24" font-weight="800" font-family="sans-serif">${esc(name)} (${esc(tier)})</text>
+        <text x="168" y="128" fill="#5e4120" font-size="15" font-weight="800" font-family="sans-serif">CAUGHT BY ${esc(by.toUpperCase())} IN ${esc(ms.toUpperCase())}</text>
+        <text x="168" y="162" fill="#15803d" font-size="13.5" font-weight="800" font-family="sans-serif">${esc(ago.toUpperCase())}  |  NO RODENT WAITING RIGHT NOW</text>
+      `, f),
+    })),
+  };
+}
+
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const anim = (searchParams.get('anim') || '').toLowerCase();
@@ -1450,8 +1567,10 @@ export async function GET(request) {
   if (anim === 'rodent') return renderPng(buildRodentFallbackSvg(searchParams));
   if (anim === 'achcard') { const g = buildAchCardFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
   if (anim === 'passcard') { const g = buildPassCardFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
-  if (anim === 'inv') { const g = buildInvFrames(searchParams); return renderPng(g.frames[0].svg); }
-  if (anim === 'shopview') { const g = buildShopViewFrames(searchParams); return renderPng(g.frames[0].svg); }
+  if (anim === 'squadview') { const g = buildSquadViewFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'lastcard') { const g = buildLastCardFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'inv') { const g = buildInvFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'shopview') { const g = buildShopViewFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
   if (anim === 'dig') return renderPng(buildDigSvg(searchParams));
   if (anim === 'haggle') return renderPng(buildHaggleSvg(searchParams));
   if (anim === 'kitchen') return renderPng(buildKitchenSvg(searchParams));
@@ -1460,7 +1579,7 @@ export async function GET(request) {
   if (anim === 'squad') { const g = buildSquadFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
 
   const rawView = (searchParams.get('view') || 'wallet').toLowerCase();
-  const view = ['wallet', 'board', 'shop', 'market'].includes(rawView) ? rawView : 'wallet';
+  const view = ['wallet', 'board', 'market'].includes(rawView) ? rawView : 'wallet';
   const settingsRows = await sb('economy_meta?key=eq.settings&select=val');
   const biasMap = (settingsRows && settingsRows[0] && settingsRows[0].val && settingsRows[0].val.market_bias) || {};
 
@@ -1471,7 +1590,7 @@ export async function GET(request) {
 
   const uid = searchParams.get('uid') || '';
   const name = searchParams.get('name') || '';
-  const avatarUrl = searchParams.get('avatar') || '';
+  let avatarUrl = searchParams.get('avatar') || '';
 
   const data = {
     uid,
@@ -1479,7 +1598,6 @@ export async function GET(request) {
     avatarUri: null,
     biasMap,
     crown: { holder_id: null, holder_name: null, price: 2000 },
-    shopItems: [],
     user: { user_id: uid, wallet: 100, vault: 0, vault_cap: 2500, karma: 0, padlocks: 0, lucky_crumbs: 0, fake_alibis: 0, word_clean_streak: 0, count_clean_streak: 0, burrow_level: 0, bounty: 0, portfolio: {}, total_catches: 0, top_hat: false, bypass_cooldowns: false },
     leaders: [],
   };
@@ -1493,20 +1611,17 @@ export async function GET(request) {
       .map((r) => ({ id: r.user_id, name: r.username || 'member', total: Number(r.wallet || 0) + Number(r.vault || 0), bounty: Number(r.bounty || 0) }))
       .sort((a, b) => b.total - a.total);
     const g = buildBoardGifFrames(data);
-    return renderPng(g.frames[0].svg);
+    return renderGif(g.frames, g.W, g.H, { repeat: g.repeat });
   }
 
-  if (view === 'shop') {
-    data.shopItems = await sb('shop_items?enabled=eq.true&order=sort_order.asc&limit=6');
-    return renderPng(buildShopOverviewSvg(data));
+  const rows = uid ? await sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}&select=*`) : [];
+  if (rows && rows[0]) {
+    data.user = rows[0];
+    if (!avatarUrl && rows[0].avatar_hash && rows[0].avatar_hash !== '0') {
+      avatarUrl = `https://cdn.discordapp.com/avatars/${uid}/${rows[0].avatar_hash}.png?size=128`;
+    }
   }
-
-  const [rows, avUri] = await Promise.all([
-    uid ? sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}&select=*`) : Promise.resolve([]),
-    fetchAvatarDataUri(avatarUrl),
-  ]);
-  if (rows && rows[0]) data.user = rows[0];
-  data.avatarUri = avUri;
+  data.avatarUri = await fetchAvatarDataUri(avatarUrl);
   const g = buildWalletGifFrames(data);
-  return renderPng(g.frames[0].svg);
+  return renderGif(g.frames, g.W, g.H, { repeat: g.repeat });
 }
