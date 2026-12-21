@@ -1,4 +1,4 @@
-// Staff Control Panel API for Eutychus Jr. v11
+// Staff Control Panel API for Eutychus Jr. v12
 // Discord OAuth2 + live role verification, CORS for mikes-fanclub GitHub Pages, and emoji sync.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -297,7 +297,7 @@ export async function GET(request) {
   if (!auth) return jsonRes(request, { ok: false, error: 'not signed in or staff role removed' }, 401);
 
   try {
-    const [users, cases, settings, crown, shopItems, species, spawns, submissions] = await Promise.all([
+    const [users, cases, settings, crown, shopItems, species, spawns, submissions, visionDiag] = await Promise.all([
       sb('economy_users?select=user_id,username,wallet,vault,vault_cap,karma,bounty,burrow_level,total_catches,fastest_catch_ms,frozen,frozen_reason,bypass_cooldowns,pass_level,daily_earn_log,updated_at&order=wallet.desc&limit=100'),
       sb('mod_cases?select=*&order=created_at.desc&limit=40'),
       getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {}, catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null }),
@@ -306,6 +306,7 @@ export async function GET(request) {
       sb('rodent_species?select=*&order=power.desc'),
       sb('rodent_spawns?select=*&order=spawned_at.desc&limit=20'),
       sb('rodent_submissions?select=id,user_id,username,species_id,species_name,note,status,reward_chips,reviewed_by,created_at,reviewed_at&order=created_at.desc&limit=50').catch(() => []),
+      getMeta('vision_diag', null).catch(() => null),
     ]);
 
     const totalChips = (users || []).reduce((s, u) => s + Number(u.wallet || 0) + Number(u.vault || 0), 0);
@@ -344,7 +345,8 @@ export async function GET(request) {
       submissions: submissions || [],
       photoSources: {
         vision: Boolean((process.env.GEMINI_API_KEY || '').trim()),
-        visionModel: (process.env.GEMINI_VISION_MODEL || 'gemini-3.5-flash-lite').trim(),
+        visionModel: (settings.vision_model || process.env.GEMINI_VISION_MODEL || 'gemini-helium').trim(),
+        visionDiag,
         reddit: Boolean((process.env.REDDIT_CLIENT_ID || '').trim() && (process.env.REDDIT_CLIENT_SECRET || '').trim()),
         stock: Boolean((process.env.PEXELS_API_KEY || '').trim() || (process.env.PIXABAY_API_KEY || '').trim()),
       },
@@ -552,6 +554,36 @@ export async function POST(request) {
         body: { cd_daily: null, cd_burrow: null, cd_work: null, cd_forage: null, cd_skill: null, cd_fun: null, cd_expedition: null, cd_crime: null, cd_rob: null, cd_heist: null, cd_casino: null, cd_dark: null },
       });
       return jsonRes(request, { ok: true, msg: 'Cooldowns cleared' });
+    }
+
+    if (action === 'save_rarity_settings') {
+      const settings = await getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} });
+      const tw = body.tier_weights && typeof body.tier_weights === 'object' ? body.tier_weights : {};
+      const tiers = ['common', 'uncommon', 'rare', 'epic', 'mythic', 'legendary', 'secret'];
+      const cleaned = {};
+      for (const t of tiers) {
+        const v = Number(tw[t]);
+        cleaned[t] = Number.isFinite(v) && v >= 0 && v <= 100 ? Math.round(v * 100) / 100 : 0;
+      }
+      const total = Object.values(cleaned).reduce((a, b) => a + b, 0);
+      if (total <= 0) return jsonRes(request, { ok: false, error: 'at least one rarity must be > 0' }, 400);
+      settings.tier_weights = cleaned;
+      settings.catch_bonus_pct = Math.max(0, Math.min(50, Number(body.catch_bonus_pct ?? 12)));
+      settings.bonus_puzzle_pct = Math.max(0, Math.min(100, Number(body.bonus_puzzle_pct ?? 12)));
+      settings.payout_mult = Math.max(0.2, Math.min(2.0, Number(body.payout_mult ?? 0.75)));
+      if (body.vision_model) settings.vision_model = String(body.vision_model).trim().slice(0, 60);
+      await setMeta('settings', settings);
+      return jsonRes(request, { ok: true, msg: `Saved rarity odds (total ${total.toFixed(1)}%), catch bonus ${settings.catch_bonus_pct}%, bonus puzzle ${settings.bonus_puzzle_pct}%` });
+    }
+
+    if (action === 'test_vision') {
+      const p = new URLSearchParams({ visiontest: SETUP_SECRET });
+      if (body.model) p.set('model', String(body.model).trim());
+      const r = await fetch(`${origin}/api/jr?${p.toString()}`);
+      const d = await r.json();
+      if (!r.ok || !d.ok) return jsonRes(request, { ok: false, error: d.error || d.result?.error || 'vision test failed' }, 400);
+      const res = d.result || {};
+      return jsonRes(request, { ok: true, msg: res.ok ? `Vision OK (${res.model}, score ${res.score}/10: ${res.reason})` : `Vision active (${res.model}) - rejected dirty batch (${res.reason})` });
     }
 
     if (action === 'save_catch_settings') {
