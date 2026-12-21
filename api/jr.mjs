@@ -568,7 +568,7 @@ function getMarketSnapshot(biasMap = {}, now = Date.now()) {
 }
 
 function animUrl(origin, paramsObj) {
-  const p = new URLSearchParams({ ...paramsObj, t: String(Date.now()) });
+  const p = new URLSearchParams({ ...paramsObj, _ts: String(Date.now()) });
   return `${origin}/api/chips?${p.toString()}`;
 }
 
@@ -604,7 +604,8 @@ function makeAchPopupContainers(origin, uid, uname, unlockedList, passInfo) {
       }],
     });
   }
-  if (passInfo && passInfo.gained > 0) {
+  // Only show the Rat Pass banner card on actual LEVEL UP (check /pass anytime for XP bar)
+  if (passInfo && passInfo.leveledUp) {
     extras.push({
       type: 12,
       items: [{
@@ -664,7 +665,7 @@ function updateMsg(text, opts = {}) {
 
 function buildCardMessage(origin, view, targetId, targetName, avatarHash) {
   const safeView = ['wallet', 'board', 'market'].includes(view) ? view : 'wallet';
-  const params = new URLSearchParams({ view: safeView, uid: targetId, t: String(Date.now()) });
+  const params = new URLSearchParams({ view: safeView, uid: targetId, _ts: String(Date.now()) });
   if (targetName) params.set('name', targetName);
   if (avatarHash && avatarHash !== '0') {
     params.set('avatar', `https://cdn.discordapp.com/avatars/${targetId}/${avatarHash}.png?size=128`);
@@ -1460,9 +1461,11 @@ async function callGeminiVisionBatch(sampleUrls, allowedSpecies, lockedSpecies =
   let lastErr = 'no response';
   for (const model of modelsToTry) {
     try {
-      const genCfg = { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 160 };
-      if (model === 'gemini-helium' || model.includes('flash')) {
+      const genCfg = { responseMimeType: 'application/json', maxOutputTokens: 1024 };
+      if (model === 'gemini-helium' || model.includes('flash-lite')) {
         genCfg.thinkingConfig = { thinkingLevel: 'minimal' };
+      } else if (model === 'gemini-3.8-flash') {
+        genCfg.thinkingConfig = { thinkingLevel: 'low' };
       }
       const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`, {
         method: 'POST',
@@ -1944,10 +1947,10 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
   } else if (safeTab === 'pass') {
     const nextLvl = passClaimed + 1;
     const rewardDesc = (lvl) => {
-      if (lvl % 5 === 0) return 'Golden Crate + 800 CC';
-      if (lvl % 3 === 0) return 'Scratch Pack + 500 CC';
-      if (lvl % 2 === 0) return 'Burrow Crate + 400 CC';
-      return 'Cheese Lure + 400 CC';
+      if (lvl % 5 === 0) return 'Golden Crate + 500 CC';
+      if (lvl % 3 === 0) return 'Scratch Pack + 300 CC';
+      if (lvl % 2 === 0) return 'Burrow Crate + 250 CC';
+      return 'Cheese Lure + 200 CC';
     };
     bannerUrl = animUrl(origin, {
       anim: 'inv', tab: 'pass', n: user.username || 'member',
@@ -2122,7 +2125,7 @@ function buildHelpPayload(viewerId, tab = 'start') {
     ].join('\n'),
     shop: [
       '## Shop, Packs, and Cheese Stocks',
-      '• `/shop` has 4 shelves: **Gear**, **Bait and Packs**, **Silly**, and **Black Market** (prices scale up +15% on repeat buys)',
+      '• `/shop` has 4 shelves: **Gear**, **Bait and Packs**, **Silly**, and **Black Market** (prices scale up +22% on repeat buys and adjust with server CPI)',
       '• **Burrow Crates** can upgrade tier-by-tier when you open them in `/inventory`',
       '• **Lucky Scratch Packs** give you a 6-tile scratch card for rodents and cheese chips',
       '• **Premium Roles** give permanent bonuses (+10% `/earn`, +15% squad expeditions, +15% `/shady`)',
@@ -2645,7 +2648,8 @@ async function handleInteraction(ix, origin) {
         }
         const st = g.state || {};
         if (st.expires_at && Date.now() > Number(st.expires_at)) {
-          await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { status: 'done' } });
+          const bLock = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&status=eq.active`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'done' } });
+        if (!bLock || !bLock.length) return reply('that bonus puzzle was already answered.', { ephemeral: true });
           if (st.channel_id && st.message_id) waitUntil(stripBonusButton(st.channel_id, st.message_id));
           return reply('too slow, that bonus puzzle expired!', { ephemeral: true });
         }
@@ -2700,13 +2704,18 @@ async function handleInteraction(ix, origin) {
 
         const nextLvl = claimed + 1;
         const bag = user.items && typeof user.items === 'object' ? { ...user.items } : {};
-        let chipAdd = 350, itemMsg = '1 Cheese Lure';
-        if (nextLvl % 5 === 0) { chipAdd = 600; bag.golden_crate = Number(bag.golden_crate || 0) + 1; itemMsg = '1 Golden Hamster Crate'; }
-        else if (nextLvl % 3 === 0) { chipAdd = 400; bag.scratch_pack = Number(bag.scratch_pack || 0) + 1; itemMsg = '1 Lucky Scratch Pack'; }
-        else if (nextLvl % 2 === 0) { chipAdd = 300; bag.mystery_crate = Number(bag.mystery_crate || 0) + 1; itemMsg = '1 Burrow Crate'; }
+        let chipAdd = 200, itemMsg = '1 Cheese Lure';
+        if (nextLvl % 5 === 0) { chipAdd = 500; bag.golden_crate = Number(bag.golden_crate || 0) + 1; itemMsg = '1 Golden Hamster Crate'; }
+        else if (nextLvl % 3 === 0) { chipAdd = 300; bag.scratch_pack = Number(bag.scratch_pack || 0) + 1; itemMsg = '1 Lucky Scratch Pack'; }
+        else if (nextLvl % 2 === 0) { chipAdd = 250; bag.mystery_crate = Number(bag.mystery_crate || 0) + 1; itemMsg = '1 Burrow Crate'; }
         else { bag.cheese_lure = Number(bag.cheese_lure || 0) + 1; }
 
-        await saveUser(uid, { wallet: Number(user.wallet) + chipAdd, items: bag, pass_claimed: nextLvl });
+        const locked = await sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}&pass_claimed=eq.${claimed}`, {
+          method: 'PATCH',
+          prefer: 'return=representation',
+          body: { wallet: Number(user.wallet) + chipAdd, items: bag, pass_claimed: nextLvl, updated_at: new Date().toISOString(), ...addDailyEarnPatch(user, 'crates', chipAdd) },
+        });
+        if (!locked || !locked.length) return reply('already claimed that level.', { ephemeral: true });
         return { type: 7, data: await renderHubPayload(origin, uid, uid, 'pass', 0, `Claimed Rat Pass Level ${nextLvl}: +${chips(chipAdd)} + ${itemMsg}!`) };
       }
 
@@ -2845,7 +2854,7 @@ async function handleInteraction(ix, origin) {
             bag[ikey] = Number(bag[ikey] || 0) + 1;
             patch.items = bag;
           } else if (eff === 'role') {
-            if (!item.role_id || !ix.guild_id) return reply('this role is not created yet, ask an admin to click Auto-Create Shop Roles.', { ephemeral: true });
+            if (!item.role_id || !ix.guild_id) return reply('this role is not linked yet, ask an admin to add its Discord Role ID in staff.html -> Shop.', { ephemeral: true });
             const rRes = await fetch(`https://discord.com/api/v10/guilds/${ix.guild_id}/members/${uid}/roles/${item.role_id}`, {
               method: 'PUT',
               headers: { Authorization: `Bot ${BOT_TOKEN}` },
@@ -3037,6 +3046,7 @@ async function handleInteraction(ix, origin) {
           const pay = Math.round(base * (Number(user.karma) >= 5 ? 1.1 : 1.0) * (user.top_hat ? 1.08 : 1.0));
           patch.wallet = Number(user.wallet) + pay;
           patch.karma = Number(user.karma) + 2;
+          Object.assign(patch, addDailyEarnPatch(user, 'earn', pay));
           await saveUser(uid, patch);
           await grantProgress(uid, user, { passXp: 60, passReason: 'Solved a /earn puzzle' });
           return updateMsg(`right answer! **+${chips(pay)}** | wallet: **${chips(patch.wallet)}**`, { components: stashBtn(uid) });
@@ -3054,12 +3064,13 @@ async function handleInteraction(ix, origin) {
         if (g.user_id !== uid) return reply('not your plot.', { ephemeral: true });
         const st = g.state || { rocks: [], opened: [] }, [user, emMap] = await Promise.all([getUser(uid, uname), getAppEmojis()]);
         if (action === 'digc') {
+          const gLock = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&status=eq.active`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'done' } });
+          if (!gLock || !gLock.length) return reply('already cashed out.', { ephemeral: true });
+          const cfg = await getMeta('settings', { payout_mult: 0.75 }, 30000);
+          const pm = Math.max(0.2, Math.min(2.0, Number(cfg.payout_mult ?? 0.75)));
           const safeCount = (st.opened || []).filter((i) => !(st.rocks || []).includes(i)).length;
-          const pay = Number(user.karma) >= 5 ? Math.round(DIG_REWARDS[Math.min(7, safeCount)] * 1.1) : DIG_REWARDS[Math.min(7, safeCount)];
-          await Promise.all([
-            sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { status: 'done' } }),
-            saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 1, cd_fun: new Date().toISOString() }),
-          ]);
+          const pay = Math.round(DIG_REWARDS[Math.min(7, safeCount)] * (Number(user.karma) >= 5 ? 1.1 : 1.0) * pm);
+          await saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 1, cd_fun: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
           const prog = await grantProgress(uid, user, { passXp: 55, passReason: 'Cashed out Garden Dig' });
           return updateMsg(`cashed out **+${chips(pay)}** | wallet: **${chips(Number(user.wallet) + pay)}**`, {
             image: animUrl(origin, { anim: 'dig', o: st.opened.join(','), r: st.rocks.join(','), done: '1', pot: String(pay) }),
@@ -3081,8 +3092,12 @@ async function handleInteraction(ix, origin) {
         }
         const safeCount = st.opened.length, pot = DIG_REWARDS[Math.min(7, safeCount)];
         if (safeCount >= 7) {
-          const pay = Number(user.karma) >= 5 ? Math.round(pot * 1.1) : pot;
-          await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 2, cd_fun: new Date().toISOString() })]);
+          const gLock = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&status=eq.active`, { method: 'PATCH', prefer: 'return=representation', body: { state: st, status: 'done' } });
+          if (!gLock || !gLock.length) return reply('dig finished.', { ephemeral: true });
+          const cfg = await getMeta('settings', { payout_mult: 0.75 }, 30000);
+          const pm = Math.max(0.2, Math.min(2.0, Number(cfg.payout_mult ?? 0.75)));
+          const pay = Math.round(pot * (Number(user.karma) >= 5 ? 1.1 : 1.0) * pm);
+          await saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 2, cd_fun: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
           const prog = await grantProgress(uid, user, { passXp: 90, passReason: 'Full Garden Dig Clear' });
           return updateMsg(`full clear! **+${chips(pay)}** | wallet: **${chips(Number(user.wallet) + pay)}**`, { image: animUrl(origin, { anim: 'dig', o: st.opened.join(','), r: st.rocks.join(','), done: '1', pot: String(pay) }), components: digComponents(gameId, st, true), extras: makeAchPopupContainers(origin, uid, uname, prog.unlocked, prog.passInfo) });
         }
@@ -3099,8 +3114,12 @@ async function handleInteraction(ix, origin) {
         if (g.user_id !== uid) return reply('not your stall.', { ephemeral: true });
         const st = g.state, user = await getUser(uid, uname);
         if (move === 'take') {
-          const pay = Math.round(st.offer * (Number(user.karma) >= 5 ? 1.1 : 1.0) * (user.top_hat ? 1.08 : 1.0));
-          await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 1, cd_fun: new Date().toISOString() })]);
+          const gLock = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&status=eq.active`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'done' } });
+          if (!gLock || !gLock.length) return reply('deal already closed.', { ephemeral: true });
+          const cfg = await getMeta('settings', { payout_mult: 0.75 }, 30000);
+          const pm = Math.max(0.2, Math.min(2.0, Number(cfg.payout_mult ?? 0.75)));
+          const pay = Math.round(st.offer * (Number(user.karma) >= 5 ? 1.1 : 1.0) * (user.top_hat ? 1.08 : 1.0) * pm);
+          await saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 1, cd_fun: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
           return updateMsg(`wallet: **${chips(Number(user.wallet) + pay)}**`, { image: animUrl(origin, { anim: 'haggle', o: String(pay), p: String(st.patience), r: String(st.round), st: 'win' }), components: stashBtn(uid) });
         }
         let note = '';
@@ -3120,8 +3139,12 @@ async function handleInteraction(ix, origin) {
           return updateMsg('buyer walked, sold scraps for **+45 cheese chips**.', { image: animUrl(origin, { anim: 'haggle', o: '45', p: '0', r: String(st.round), st: 'lose' }), components: [] });
         }
         if (st.round >= 4) {
-          const pay = Math.round(st.offer * (Number(user.karma) >= 5 ? 1.1 : 1.0) * (user.top_hat ? 1.08 : 1.0));
-          await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 2, cd_fun: new Date().toISOString() })]);
+          const gLock = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&status=eq.active`, { method: 'PATCH', prefer: 'return=representation', body: { state: st, status: 'done' } });
+          if (!gLock || !gLock.length) return reply('deal already closed.', { ephemeral: true });
+          const cfg = await getMeta('settings', { payout_mult: 0.75 }, 30000);
+          const pm = Math.max(0.2, Math.min(2.0, Number(cfg.payout_mult ?? 0.75)));
+          const pay = Math.round(st.offer * (Number(user.karma) >= 5 ? 1.1 : 1.0) * (user.top_hat ? 1.08 : 1.0) * pm);
+          await saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + 2, cd_fun: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
           return updateMsg(`buyer caved! wallet: **${chips(Number(user.wallet) + pay)}**`, { image: animUrl(origin, { anim: 'haggle', o: String(pay), p: String(st.patience), r: '3', st: 'win' }), components: stashBtn(uid) });
         }
         await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st } });
@@ -3150,10 +3173,13 @@ async function handleInteraction(ix, origin) {
         }
         let hits = 0;
         for (let i = 0; i < 3; i++) if (st.picked[i] === st.order[i]) hits++;
-        const user = await getUser(uid, uname);
+        const gLock = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&status=eq.active`, { method: 'PATCH', prefer: 'return=representation', body: { state: st, status: 'done' } });
+        if (!gLock || !gLock.length) return reply('order already served.', { ephemeral: true });
+        const [user, cfg] = await Promise.all([getUser(uid, uname), getMeta('settings', { payout_mult: 0.75 }, 30000)]);
+        const pm = Math.max(0.2, Math.min(2.0, Number(cfg.payout_mult ?? 0.75)));
         const base = hits === 3 ? 340 : hits === 2 ? 170 : 60;
-        const pay = Math.round(base * (Number(user.karma) >= 5 ? 1.1 : 1.0) * (user.top_hat ? 1.08 : 1.0));
-        await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + (hits === 3 ? 2 : 1), cd_fun: new Date().toISOString() })]);
+        const pay = Math.round(base * (Number(user.karma) >= 5 ? 1.1 : 1.0) * (user.top_hat ? 1.08 : 1.0) * pm);
+        await saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) + (hits === 3 ? 2 : 1), cd_fun: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
         return updateMsg(`wallet: **${chips(Number(user.wallet) + pay)}**`, { image: animUrl(origin, { anim: 'kitchen', ord: st.order.join(','), pk: st.picked.join(','), pay: String(pay) }), components: stashBtn(uid) });
       }
 
@@ -3167,9 +3193,11 @@ async function handleInteraction(ix, origin) {
         if (g.user_id !== uid) return reply('not your table.', { ephemeral: true });
         const st = g.state, won = pickedIdx === Number(st.endIdx), bet = Number(st.bet);
         const payout = won ? Math.floor(bet * 2.5) : 0, diff = payout - bet;
+        const gLock = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&status=eq.active`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'done' } });
+        if (!gLock || !gLock.length) return reply('round already over.', { ephemeral: true });
         const [user, emMap] = await Promise.all([getUser(uid, uname), getAppEmojis()]);
         const newWallet = Number(user.wallet) + payout;
-        await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { status: 'done' } }), saveUser(uid, { wallet: newWallet, karma: Number(user.karma) - 1, cd_dark: new Date().toISOString() })]);
+        await saveUser(uid, { wallet: newWallet, karma: Number(user.karma) - 1, cd_dark: new Date().toISOString(), ...(diff > 0 ? addDailyEarnPatch(user, 'shady', diff) : {}) });
         const prog = await grantProgress(uid, user, { achIds: newWallet === 0 ? ['zero_crumbs'] : [], passXp: won ? 60 : 15, passReason: 'Played 3-Cup Shell Game' });
         return updateMsg(won ? `sharp eyes! **+${chips(diff)}** | wallet: **${chips(newWallet)}**` : `wrong cup. **-${chips(bet)}** | wallet: **${chips(newWallet)}**`, {
           image: animUrl(origin, { anim: 'cups', st: 'reveal', e: String(st.endIdx), p: String(pickedIdx), d: String(diff) }),
@@ -3209,8 +3237,10 @@ async function handleInteraction(ix, origin) {
         if (pVal > 21) outcome = 'bust';
         else if (dVal > 21 || pVal > dVal) { outcome = 'win'; payout = st.bet * 2; }
         else if (pVal === dVal) { outcome = 'push'; payout = st.bet; }
+        const gLock = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&status=eq.active`, { method: 'PATCH', prefer: 'return=representation', body: { state: st, status: 'done' } });
+        if (!gLock || !gLock.length) return reply('hand already over.', { ephemeral: true });
         const newWallet = wallet + payout;
-        await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { wallet: newWallet, karma: Number(user.karma) - 1, cd_dark: new Date().toISOString() })]);
+        await saveUser(uid, { wallet: newWallet, karma: Number(user.karma) - 1, cd_dark: new Date().toISOString(), ...(payout > st.bet ? addDailyEarnPatch(user, 'shady', payout - st.bet) : {}) });
         const prog = await grantProgress(uid, user, { achIds: newWallet === 0 ? ['gambler', 'zero_crumbs'] : ['gambler'], passXp: outcome === 'win' ? 60 : 15, passReason: 'Played Alley 21' });
         const msg = outcome === 'win' ? `won **+${chips(payout - st.bet)}**` : outcome === 'push' ? 'push' : `lost **-${chips(st.bet)}**`;
         return updateMsg(`${msg} | wallet: **${chips(newWallet)}**`, {
@@ -3236,8 +3266,12 @@ async function handleInteraction(ix, origin) {
           st.tries.push({ guess: st.cur.join('-'), exact, near }); st.cur = [];
           const [user, emMap] = await Promise.all([getUser(uid, uname), getAppEmojis()]);
           if (exact === 3) {
-            const pay = Math.round((680 - (st.tries.length - 1) * 90) * (Number(user.karma) <= -5 ? 1.15 : 1.0));
-            await Promise.all([sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st, status: 'done' } }), saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) - 2, cd_dark: new Date().toISOString() })]);
+            const gLock = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&status=eq.active`, { method: 'PATCH', prefer: 'return=representation', body: { state: st, status: 'done' } });
+            if (!gLock || !gLock.length) return reply('safe already cracked.', { ephemeral: true });
+            const cfg = await getMeta('settings', { payout_mult: 0.75 }, 30000);
+            const pm = Math.max(0.2, Math.min(2.0, Number(cfg.payout_mult ?? 0.75)));
+            const pay = Math.round((680 - (st.tries.length - 1) * 90) * (Number(user.karma) <= -5 ? 1.15 : 1.0) * pm);
+            await saveUser(uid, { wallet: Number(user.wallet) + pay, karma: Number(user.karma) - 2, cd_dark: new Date().toISOString(), ...addDailyEarnPatch(user, 'shady', pay) });
             const prog = await grantProgress(uid, user, { achIds: ['vault_cracker'], passXp: 90, passReason: 'Cracked a Vault Safe' });
             return updateMsg(`cracked **${st.code.join('-')}**! **+${chips(pay)}** | wallet: **${chips(Number(user.wallet) + pay)}**`, {
               image: animUrl(origin, { anim: 'heist', k: 'SAFECRACK', w: '1', d: String(pay), sub: `code ${st.code.join('-')}` }),
@@ -3954,9 +3988,9 @@ async function handleInteraction(ix, origin) {
         const wait = cdLeft(user, 'cd_skill');
         if (wait > 0) return reply(`next puzzle in **${fmtWait(wait)}**.`, { ephemeral: true });
         let prompt, answer, wrongs, reward;
-        if (game === 'unscramble') { const p = pick(UNSCRAMBLE); prompt = `unscramble: **\`${p.jumbled}\`**`; answer = p.word; wrongs = p.wrong; reward = 240; }
-        else if (game === 'math') { const a = rand(12, 48), b = rand(7, 29), c = rand(2, 5), ans = a + b * c; prompt = `solve: **\`${a} + ${b} x ${c}\`**`; answer = String(ans); wrongs = [String(ans + rand(2, 9)), String(ans - rand(2, 9)), String((a + b) * c)]; reward = 220; }
-        else { const t = pick(TRIVIA); prompt = t.q; answer = t.a; wrongs = t.wrong; reward = 280; }
+        if (game === 'unscramble') { const p = pick(UNSCRAMBLE); prompt = `unscramble: **\`${p.jumbled}\`**`; answer = p.word; wrongs = p.wrong; reward = Math.round(240 * payMult); }
+        else if (game === 'math') { const a = rand(12, 48), b = rand(7, 29), c = rand(2, 5), ans = a + b * c; prompt = `solve: **\`${a} + ${b} x ${c}\`**`; answer = String(ans); wrongs = [String(ans + rand(2, 9)), String(ans - rand(2, 9)), String((a + b) * c)]; reward = Math.round(220 * payMult); }
+        else { const t = pick(TRIVIA); prompt = t.q; answer = t.a; wrongs = t.wrong; reward = Math.round(280 * payMult); }
         const choices = [{ label: answer, ok: 1 }, ...wrongs.map((w) => ({ label: w, ok: 0 }))].sort(() => Math.random() - 0.5);
         return reply(`${prompt} (**+${chips(reward)}**)`, { components: [{ type: 1, components: choices.map((c, idx) => ({ type: 2, style: 2, label: c.label, custom_id: `sk:${uid}:${c.ok}:${reward}:${idx}` })) }] });
       }
@@ -4175,7 +4209,7 @@ async function deliverDeferred(ix, result) {
       });
       if (r.ok) return;
     }
-    const payload = { flags: V2_FLAG, components: sanitizeV2Components(result.data?.components || []) };
+    const payload = { flags: V2_FLAG | ((result.data?.flags || 0) & 64), components: sanitizeV2Components(result.data?.components || []) };
     const r = await fetch(`${base}/messages/@original?with_components=true`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -4234,7 +4268,7 @@ export async function POST(request) {
 
     waitUntil(work.then((res) => deliverDeferred(ix, res)).catch(() => {}));
     if (ix.type === 3) return Response.json({ type: 6 });
-    const deferEph = ix.data?.name === 'admin';
+    const deferEph = ['admin', 'spawn', 'submit'].includes(ix.data?.name);
     return Response.json(deferEph ? { type: 5, data: { flags: 64 } } : { type: 5 });
   }
 
