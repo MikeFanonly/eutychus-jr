@@ -8,8 +8,9 @@ const SETUP_SECRET = (process.env.JR_SETUP_SECRET || '').trim();
 const CROWN_ROLE_ID = process.env.CROWN_ROLE_ID || '';
 const ADMIN_ROLE_IDS = (process.env.ADMIN_ROLE_IDS || process.env.ADMIN_ROLE_ID || '').split(',').map((s) => s.trim()).filter(Boolean);
 const ENV_CATCH_CHANNEL = process.env.CATCH_CHANNEL_ID || '';
-const PEXELS_API_KEY = (process.env.PEXELS_API_KEY || '').trim();
+const UNSPLASH_ACCESS_KEY = (process.env.UNSPLASH_ACCESS_KEY || '').trim();
 const PIXABAY_API_KEY = (process.env.PIXABAY_API_KEY || '').trim();
+const PEXELS_API_KEY = (process.env.PEXELS_API_KEY || '').trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const GEMINI_VISION_MODEL = (process.env.GEMINI_VISION_MODEL || 'gemini-helium').trim();
 const REDDIT_CLIENT_ID = (process.env.REDDIT_CLIENT_ID || '').trim();
@@ -1205,24 +1206,33 @@ function pickFreshUrl(urls, recentUrls = []) {
   return pool.length ? pick(pool) : null;
 }
 
-// 1. iNaturalist Public API v1 (free, no key, real high-res wildlife rodent photos!)
+// 1. iNaturalist Public API v1 (clean backup: filters Dead & Scat/Track/Bone annotations in JS so live unannotated photos are kept!)
 async function fetchInatCandidates(taxonName, recentUrls = []) {
   if (!taxonName) return [];
   try {
-    const page = rand(1, 3);
-    // term_id=17 & term_value_id=18 enforces ALIVE-ONLY observations on iNaturalist (excludes dead/roadkill!)
-    const url = `https://api.inaturalist.org/v1/observations?taxon_name=${encodeURIComponent(taxonName)}&photos=true&quality_grade=research&term_id=17&term_value_id=18&order_by=votes&per_page=28&page=${page}`;
+    const url = `https://api.inaturalist.org/v1/observations?taxon_name=${encodeURIComponent(taxonName)}&photos=true&quality_grade=research&order_by=votes&per_page=30&page=1`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'EutychusJrDiscordBot/4.0 (https://mikefanonly.github.io/mikes-fanclub/)' },
-      signal: AbortSignal.timeout(3200),
+      signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) return [];
     const json = await res.json();
     const urls = [];
     for (const obs of (json.results || [])) {
+      const anns = Array.isArray(obs.annotations) ? obs.annotations : [];
+      // Reject explicitly Dead (17 -> 19), Cannot be determined (17 -> 20), or Scat/Tracks/Bones/Molts (22 -> not 24 Organism)
+      const isDeadOrEvidence = anns.some((a) => {
+        const attr = Number(a.controlled_attribute_id);
+        const val = Number(a.controlled_value_id);
+        if (attr === 17 && val !== 18) return true;
+        if (attr === 22 && val !== 24) return true;
+        return false;
+      });
+      if (isDeadOrEvidence) continue;
+      if (BAD_WIKI_RE.test(String(obs.description || ''))) continue;
+
       const p = obs.photos && obs.photos[0];
       if (!p || !p.url) continue;
-      // Upgrade square thumbnail URL to crisp medium/large photo
       const hi = String(p.url).replace(/\/square\./i, '/medium.');
       if (/^https?:\/\//i.test(hi)) urls.push(hi);
     }
@@ -1284,39 +1294,82 @@ async function fetchRedditCandidates(subDef, recentUrls = []) {
   }
 }
 
-// 3. Optional Pexels / Pixabay Stock APIs
+// 3. Best-in-Class Clean Photography: Unsplash + Pixabay in parallel (plus Pexels fallback if set)
 async function fetchStockCandidates(query, recentUrls = []) {
-  const out = [];
-  if (PEXELS_API_KEY) {
-    try {
-      const r = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=15&orientation=landscape`, {
-        headers: { Authorization: PEXELS_API_KEY },
-        signal: AbortSignal.timeout(2800),
-      });
-      if (r.ok) {
+  const tasks = [];
+
+  if (UNSPLASH_ACCESS_KEY) {
+    tasks.push((async () => {
+      try {
+        const r = await fetch(`https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&per_page=18&orientation=landscape&content_filter=high`, {
+          headers: {
+            Authorization: `Client-ID ${UNSPLASH_ACCESS_KEY}`,
+            'Accept-Version': 'v1',
+          },
+          signal: AbortSignal.timeout(3000),
+        });
+        if (!r.ok) return [];
         const j = await r.json();
+        const hits = [];
+        for (const p of (j.results || [])) {
+          const desc = `${p.alt_description || ''} ${p.description || ''}`;
+          if (BAD_WIKI_RE.test(desc)) continue;
+          const u = p.urls?.regular || p.urls?.small;
+          if (u) hits.push(u);
+        }
+        return hits;
+      } catch {
+        return [];
+      }
+    })());
+  }
+
+  if (PIXABAY_API_KEY) {
+    tasks.push((async () => {
+      try {
+        const r = await fetch(`https://pixabay.com/api/?key=${encodeURIComponent(PIXABAY_API_KEY)}&q=${encodeURIComponent(query)}&image_type=photo&category=animals&safesearch=true&per_page=20`, {
+          signal: AbortSignal.timeout(3000),
+        });
+        if (!r.ok) return [];
+        const j = await r.json();
+        const hits = [];
+        for (const h of (j.hits || [])) {
+          if (BAD_WIKI_RE.test(String(h.tags || ''))) continue;
+          if (h.webformatURL) hits.push(h.webformatURL);
+        }
+        return hits;
+      } catch {
+        return [];
+      }
+    })());
+  }
+
+  if (PEXELS_API_KEY) {
+    tasks.push((async () => {
+      try {
+        const r = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=15&orientation=landscape`, {
+          headers: { Authorization: PEXELS_API_KEY },
+          signal: AbortSignal.timeout(2800),
+        });
+        if (!r.ok) return [];
+        const j = await r.json();
+        const hits = [];
         for (const p of (j.photos || [])) {
           if (!BAD_WIKI_RE.test(String(p.alt || '')) && (p.src?.large || p.src?.medium)) {
-            out.push(p.src.large || p.src.medium);
+            hits.push(p.src.large || p.src.medium);
           }
         }
+        return hits;
+      } catch {
+        return [];
       }
-    } catch {}
+    })());
   }
-  if (!out.length && PIXABAY_API_KEY) {
-    try {
-      const r = await fetch(`https://pixabay.com/api/?key=${encodeURIComponent(PIXABAY_API_KEY)}&q=${encodeURIComponent(query)}&image_type=photo&safesearch=true&per_page=15`, {
-        signal: AbortSignal.timeout(2800),
-      });
-      if (r.ok) {
-        const j = await r.json();
-        for (const h of (j.hits || [])) {
-          if (!BAD_WIKI_RE.test(String(h.tags || '')) && h.webformatURL) out.push(h.webformatURL);
-        }
-      }
-    } catch {}
-  }
-  return filterFreshUrls(out, recentUrls).sort(() => Math.random() - 0.5).slice(0, 5);
+
+  if (!tasks.length) return [];
+  const results = await Promise.all(tasks);
+  const merged = results.flat();
+  return filterFreshUrls(merged, recentUrls).sort(() => Math.random() - 0.5).slice(0, 8);
 }
 
 // 4. Wikimedia Commons Keyword & Category Fallback
@@ -1401,14 +1454,14 @@ async function callGeminiVisionBatch(sampleUrls, allowedSpecies, lockedSpecies =
   }
 
   const preferred = (customModel || GEMINI_VISION_MODEL || 'gemini-helium').trim();
-  const modelsToTry = [preferred, 'gemini-helium', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite']
+  const modelsToTry = [preferred, 'gemini-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
     .filter((v, i, a) => v && a.indexOf(v) === i);
 
   let lastErr = 'no response';
   for (const model of modelsToTry) {
     try {
       const genCfg = { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 160 };
-      if (model === 'gemini-helium' || model.includes('flash-lite')) {
+      if (model === 'gemini-helium' || model.includes('flash')) {
         genCfg.thinkingConfig = { thinkingLevel: 'minimal' };
       }
       const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`, {
@@ -1491,14 +1544,20 @@ async function resolveRodentSpawn(origin, speciesAll, recentUrls, settings, { fo
   const taxon = SPECIES_INAT_TAXON[sid] || null;
   const subDef = SPECIES_SUBREDDIT[sid] || null;
 
-  const [redditUrls, stockUrls, inatUrls, wikiUrls] = await Promise.all([
-    fetchRedditCandidates(subDef, recentUrls),
+  const [stockUrls, redditUrls] = await Promise.all([
     fetchStockCandidates(query, recentUrls),
-    fetchInatCandidates(taxon, recentUrls),
-    fetchWikiCandidates(query, isWikiCat ? rawWikiField : null, recentUrls),
+    fetchRedditCandidates(subDef, recentUrls),
   ]);
 
-  let candidates = filterFreshUrls([...stockUrls, ...redditUrls, ...inatUrls, ...wikiUrls], recentUrls);
+  let candidates = filterFreshUrls([...stockUrls, ...redditUrls], recentUrls);
+  // Only fall back to wildlife/encyclopedia feeds when clean stock pools have < 5 candidates
+  if (candidates.length < 5) {
+    const [inatUrls, wikiUrls] = await Promise.all([
+      fetchInatCandidates(taxon, recentUrls),
+      fetchWikiCandidates(query, isWikiCat ? rawWikiField : null, recentUrls),
+    ]);
+    candidates = filterFreshUrls([...candidates, ...inatUrls, ...wikiUrls], recentUrls);
+  }
 
   // 3. Strict Gemini Vision QA Filter (2 passes max so we NEVER post a dead/poop/dirty photo!)
   let rawPhoto = null;
@@ -2453,10 +2512,19 @@ export async function GET(request) {
     try {
       const settings = await getMeta('settings', {});
       const model = (searchParams.get('model') || settings.vision_model || GEMINI_VISION_MODEL || 'gemini-helium').trim();
-      const testUrls = await fetchInatCandidates('Mesocricetus auratus', []);
-      if (!testUrls.length) return Response.json({ ok: false, error: 'iNaturalist returned no sample photos' }, { status: 500, headers: NO_CACHE });
-      const res = await callGeminiVisionBatch(testUrls.slice(0, 3), [{ id: 'golden_hamster', name: 'Golden Hamster', caption: 'cute golden hamster' }], null, model);
-      return Response.json({ ok: Boolean(res?.ok || res?.rejectedAll), result: res }, { headers: NO_CACHE });
+      let sourceUsed = 'Unsplash/Pixabay';
+      let testUrls = await fetchStockCandidates('cute hamster', []);
+      if (!testUrls.length) {
+        sourceUsed = 'iNaturalist (clean backup)';
+        testUrls = await fetchInatCandidates('Sciurus carolinensis', []);
+      }
+      if (!testUrls.length) {
+        sourceUsed = 'Wikimedia Commons';
+        testUrls = await fetchWikiCandidates('golden hamster', null, []);
+      }
+      if (!testUrls.length) return Response.json({ ok: false, error: 'all photo feeds returned no sample photos' }, { status: 500, headers: NO_CACHE });
+      const res = await callGeminiVisionBatch(testUrls.slice(0, 3), [{ id: 'golden_hamster', name: 'Cute Rodent', caption: 'cute clean rodent' }], null, model);
+      return Response.json({ ok: Boolean(res?.ok || res?.rejectedAll), source: sourceUsed, result: res }, { headers: NO_CACHE });
     } catch (e) {
       return Response.json({ ok: false, error: e.message }, { status: 500, headers: NO_CACHE });
     }
