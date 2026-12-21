@@ -1,3 +1,108 @@
+if (cmd === 'squad') {
+        const act = opts.action;
+        const [ownedRows, allSpecies] = await Promise.all([sb(`user_rodents?user_id=eq.${encodeURIComponent(uid)}&select=*`), getSpeciesAll()]);
+        const spMap = Object.fromEntries((allSpecies || []).map((s) => [s.id, s]));
+        const countMap = Object.fromEntries((ownedRows || []).map((r) => [r.species_id, Number(r.count || 1)]));
+        const ownedIds = new Set(Object.keys(countMap));
+        let squad = Array.isArray(user.squad) ? [...user.squad].filter((id) => ownedIds.has(id)).slice(0, 3) : [];
+
+        if (act === 'auto') {
+          squad = [...ownedIds]
+            .map((id) => ({ id, pwr: calcRodentPower(spMap[id], countMap[id]) }))
+            .filter((x) => spMap[x.id])
+            .sort((a, b) => b.pwr - a.pwr)
+            .slice(0, 3)
+            .map((x) => x.id);
+          await saveUser(uid, { squad });
+        } else if (act === 'equip') {
+          const slot = (opts.slot || 1) - 1, sid = (opts.species || '').trim().toLowerCase();
+          if (!ownedIds.has(sid)) return reply('you dont own that species (check IDs in `/zoo`).', { ephemeral: true });
+          squad = squad.filter((x) => x !== sid); squad[slot] = sid; squad = squad.filter(Boolean).slice(0, 3);
+          await saveUser(uid, { squad });
+        }
+
+        const totalPwr = squad.reduce((s, id) => s + calcRodentPower(spMap[id], countMap[id] || 1), 0);
+        const squadLines = squad.length
+          ? squad.map((id, i) => {
+              const cnt = countMap[id] || 1;
+              const boostPct = Math.min(30, Math.max(0, cnt - 1) * 5);
+              return `${i + 1}. **${spMap[id]?.name || id}** [${(spMap[id]?.tier || '').toUpperCase()}] | pwr **${calcRodentPower(spMap[id], cnt)}**${boostPct > 0 ? ` *(+${boostPct}% dupe boost)*` : ''}`;
+            }).join('\n')
+          : 'empty. catch rodents first, then run `/squad auto`.';
+
+        if (act === 'view' || act === 'auto' || act === 'equip') {
+          const sqParams = { anim: 'squadview', n: uname, pwr: String(totalPwr) };
+          squad.forEach((id, i) => {
+            const sp = spMap[id];
+            if (sp) sqParams[`s${i}`] = `${sp.name}|${sp.tier}|${calcRodentPower(sp, countMap[id] || 1)}`;
+          });
+          return reply(
+            squad.length
+              ? `${squadLines}\n\nKeep duplicates in \`/zoo\` for up to **+30% Squad Power** (+5% per extra copy)!`
+              : 'Empty squad. Catch rodents first, then run `/squad auto`.',
+            { image: animUrl(origin, sqParams) }
+          );
+        }
+        if (!squad.length) return reply('equip a squad first with `/squad auto`.', { ephemeral: true });
+
+        if (act === 'expedition') {
+          const wait = cdLeft(user, 'cd_expedition');
+          if (wait > 0) return reply(`squad resting, ready in **${fmtWait(wait)}**.`, { ephemeral: true });
+          const payMult = Math.max(0.2, Math.min(2.0, Number(settings.payout_mult ?? 0.75)));
+          const pay = Math.round((75 + totalPwr * (1.0 + Math.random() * 0.55)) * perks.squadBonus * payMult);
+          const gotCrate = Math.random() < (perks.squadBonus > 1 ? 0.32 : 0.24);
+          const bag = user.items && typeof user.items === 'object' ? { ...user.items } : {};
+          if (gotCrate) bag.mystery_crate = Number(bag.mystery_crate || 0) + 1;
+          await saveUser(uid, { wallet: Number(user.wallet) + pay, items: bag, cd_expedition: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
+          const prog = await grantProgress(uid, user, { passXp: 65, passReason: 'Completed Squad Expedition', questEvent: 'expedition', fresh: true });
+          const qNote = prog.completedQuests?.length ? `\n✅ Rat Pass Quest Complete: **${prog.completedQuests[0].label}** (+${prog.completedQuests[0].xp} XP)` : '';
+          return reply(
+            `${squadLines}\n\nreturned with **+${chips(pay)}**${gotCrate ? ' + **1 Burrow Crate** (open in `/inventory`)!' : '.'}${qNote}\nwallet: **${chips(Number(user.wallet) + pay)}**`,
+            { image: animUrl(origin, { anim: 'squad', m: 'exp', r1: String(totalPwr), pay: String(pay) }), components: stashBtn(uid), extras: makeAchPopupContainers(origin, uid, uname, prog.unlocked, prog.passInfo) }
+          );
+        }
+
+        if (act === 'battle') {
+          const oppId = opts.member;
+          if (!oppId || oppId === uid) return reply('pick another member to battle.', { ephemeral: true });
+          const lastBat = Number(user.stats?.cd_battle_ts || 0);
+          if (!user.bypass_cooldowns && Date.now() - lastBat < 2 * 3600e3) {
+            return reply(`squad catching its breath - next battle in **${fmtWait(2 * 3600e3 - (Date.now() - lastBat))}**.`, { ephemeral: true });
+          }
+          const [opp, oppOwned] = await Promise.all([
+            getUser(oppId, ix.data.resolved?.users?.[oppId]?.global_name || ix.data.resolved?.users?.[oppId]?.username),
+            sb(`user_rodents?user_id=eq.${encodeURIComponent(oppId)}&select=species_id,count`),
+          ]);
+          const oppCounts = Object.fromEntries((oppOwned || []).map((r) => [r.species_id, Number(r.count || 1)]));
+          const oppOwnedSet = new Set(Object.keys(oppCounts));
+          let oppSquad = Array.isArray(opp.squad) ? opp.squad.filter((id) => oppOwnedSet.has(id)).slice(0, 3) : [];
+          if (!oppSquad.length) {
+            oppSquad = [...oppOwnedSet]
+              .map((id) => ({ id, pwr: calcRodentPower(spMap[id], oppCounts[id]) }))
+              .filter((x) => spMap[x.id])
+              .sort((a, b) => b.pwr - a.pwr)
+              .slice(0, 3)
+              .map((x) => x.id);
+          }
+          if (!oppSquad.length) return reply(`<@${oppId}> has no rodents yet.`, { ephemeral: true });
+
+          const oppPwr = oppSquad.reduce((s, id) => s + calcRodentPower(spMap[id], oppCounts[id] || 1), 0);
+          const myRoll = Math.round(totalPwr * (0.8 + Math.random() * 0.45));
+          const oppRoll = Math.round(oppPwr * (0.8 + Math.random() * 0.45));
+          const won = myRoll >= oppRoll, reward = 40;
+          const nextMyStats = { ...(user.stats || {}), cd_battle_ts: Date.now() };
+          if (won) await saveUser(uid, { wallet: Number(user.wallet) + reward, stats: nextMyStats });
+          else await Promise.all([saveUser(uid, { stats: nextMyStats }), saveUser(oppId, { wallet: Number(opp.wallet) + reward })]);
+
+          return reply(
+            `<@${uid}> (${squad.map((id) => spMap[id]?.name).join(', ')}) | roll **${myRoll}**\n` +
+            `<@${oppId}> (${oppSquad.map((id) => spMap[id]?.name).join(', ')}) | roll **${oppRoll}**\n\n` +
+            `${won ? `<@${uid}>` : `<@${oppId}>`} wins the clash (**+${chips(reward)}**)!`,
+            { image: animUrl(origin, { anim: 'squad', m: 'battle', n1: uname, n2: opp.username || 'Rival', r1: String(myRoll), r2: String(oppRoll), pay: String(reward) }) }
+          );
+        }
+      }
+
 import { createPublicKey, verify, randomBytes } from 'node:crypto';
 import { waitUntil } from '@vercel/functions';
 
@@ -82,7 +187,7 @@ const COOLDOWNS = {
   cd_burrow: 24 * 3600e3,
   cd_work: 6 * 3600e3,
   cd_forage: 4 * 3600e3,
-  cd_skill: 6 * 3600e3,
+  cd_skill: 4 * 3600e3,
   cd_fun: 3 * 3600e3,
   cd_expedition: 4 * 3600e3,
   cd_crime: 6 * 3600e3,
@@ -147,6 +252,7 @@ const ACHIEVEMENTS = [
   { id: 'betrayed', name: 'Et Tu, Rat?', desc: 'get snitched on during a co-op heist', hidden: true },
   { id: 'last_box', name: 'Last Box Standing', desc: 'win a 1v1 mousetrap duel on box 5 or 6', hidden: true },
   { id: 'timeline_glitch', name: 'Timeline Glitch', desc: 'catch the Secret Glitch Hamster', hidden: true },
+  { id: 'fake_out', name: 'Fake Out', desc: 'fell for a fake wild rodent spawn', hidden: true },
 ];
 
 const WORK_LINES = [
@@ -158,25 +264,243 @@ const WORK_LINES = [
   'cleared the sewer intake',
 ];
 
-const UNSCRAMBLE = [
-  { word: 'CHEDDAR', jumbled: 'RDHDAEC', wrong: ['CHOWDER', 'CRACKER', 'CHECKER'] },
-  { word: 'MOUSETRAP', jumbled: 'TPUARSMOE', wrong: ['MOUNTAIN', 'MUSHROOM', 'MOUSYCAT'] },
-  { word: 'PARMESAN', jumbled: 'RANPSEMA', wrong: ['PEASANT', 'PANCAKE', 'PASSPORT'] },
-  { word: 'FLOORBOARD', jumbled: 'BDRLOORAOF', wrong: ['FOOTPRINT', 'FIREPLACE', 'FLATBREAD'] },
-  { word: 'WHISKERS', jumbled: 'SRKEHSIW', wrong: ['WHISPERS', 'WRINKLES', 'WHISTLES'] },
-  { word: 'LABYRINTH', jumbled: 'HTNRYBLIA', wrong: ['LANTERN', 'LAUNDRY', 'LIBRARY'] },
-  { word: 'MOZZARELLA', jumbled: 'ZLRZAOEMAL', wrong: ['MARGARITA', 'MARSHMALLOW', 'MACARONI'] },
+const UNSCRAMBLE_WORDS = [
+  'CHEDDAR','MOUSETRAP','PARMESAN','FLOORBOARD','WHISKERS','LABYRINTH','MOZZARELLA','CAPYBARA',
+  'CHINCHILLA','HAMSTER','SQUIRREL','CHIPMUNK','DORMOUSE','BURROWING','CRUMBLING','PROVOLONE',
+  'ROQUEFORT','CAMEMBERT','GORGONZOLA','CROISSANT','BLUEBERRY','STRAWBERRY','PINEAPPLE','WATERMELON',
+  'CINNAMON','PANCAKES','CHOCOLATE','PISTACHIO','AVOCADO','BROCCOLI','MUSHROOM','SPAGHETTI',
+  'DUMPLINGS','PEPPERONI','MARSHMALLOW','CARAMEL','HAZELNUT','RASPBERRY','TANGERINE','APRICOT',
+  'ASTRONAUT','TELESCOPE','SATELLITE','NEBULA','ASTEROID','GALAXIES','GRAVITY','MOONLIGHT',
+  'STARLIGHT','ECLIPSE','SUPERHERO','DETECTIVE','SORCERER','ALCHEMIST','KNIGHTHOOD','TREASURE',
+  'COMPASSES','BACKPACK','CAMPFIRE','WATERFALL','MOUNTAIN','VOLCANO','HURRICANE','LIGHTNING',
+  'RAINBOWS','SNOWFLAKE','BLIZZARD','GLACIERS','CANYONS','MEADOWS','RAINFOREST','SAVANNAH',
+  'PENGUIN','DOLPHINS','OCTOPUS','PLATYPUS','FLAMINGO','HEDGEHOG','KANGAROO','ELEPHANT',
+  'PANTHERS','CHEETAHS','BUTTERFLY','DRAGONFLY','FIREFLIES','TORTOISE','CHAMELEON','SCORPION',
+  'KEYBOARD','MONITOR','HEADPHONES','BLUETOOTH','DATABASE','ALGORITHM','COMPILER','FIREWALL',
+  'DOWNLOAD','PASSWORD','TERMINAL','GRAPHICS','JOYSTICK','SPEEDRUN','CHECKPOINT','INVENTORY',
+  'STRATEGY','DUNGEONS','CRAFTING','POTIONS','ENCHANTED','CRITICAL','RESPAWN','VICTORIES',
+  'SYMPHONY','MELODIES','ACOUSTIC','DRUMSTICK','SAXOPHONE','ACCORDION','XYLOPHONE','ORCHESTRA',
+  'PAINTING','SKETCHBOOK','SCULPTURE','ORIGAMI','WATERCOLOR','PORTRAIT','CARNIVAL','FIREWORKS',
+  'LANTERNS','FESTIVAL','UMBRELLA','SUITCASE','PASSPORT','RAILWAYS','SUBMARINE','AIRPLANE',
+  'BICYCLES','SKATEBOARD','SCOOTERS','TRAMPOLINE','BASKETBALL','BADMINTON','VOLLEYBALL','MARATHON',
+  'CHAMPION','TROPHIES','MEDALLION','SPOTLIGHT','CLOCKWORK','PENDULUM','HOURGLASS','CALENDAR',
+  'DIAMONDS','EMERALDS','SAPPHIRE','AMETHYST','CRYSTALS','OBSIDIAN','PLATINUM','GOLDMINE',
+  'WHISPERED','SHADOWED','SPARKLING','MIDNIGHT','TWILIGHT','DAYBREAK','HORIZONS','DAYDREAM',
+  'NOTEBOOK','ENVELOPE','BOOKMARK','LIBRARY','CHAPTERS','RIDDLES','MYSTERIES','DISCOVERY',
+  'ADVENTURE','EXPLORER','VOYAGER','NAVIGATOR','GUARDIAN','SENTINEL','PHANTOMS','ILLUSION',
 ];
 
-const TRIVIA = [
-  { q: 'which planet is known as the red planet?', a: 'Mars', wrong: ['Venus', 'Jupiter', 'Saturn'] },
-  { q: 'how many sides does a hexagon have?', a: '6', wrong: ['5', '7', '8'] },
-  { q: 'chemical symbol for gold?', a: 'Au', wrong: ['Ag', 'Gd', 'Go'] },
-  { q: 'cheese normally used on margherita pizza?', a: 'Mozzarella', wrong: ['Cheddar', 'Gouda', 'Brie'] },
-  { q: 'largest ocean on earth?', a: 'Pacific', wrong: ['Atlantic', 'Indian', 'Arctic'] },
-  { q: 'how many legs does a spider have?', a: '8', wrong: ['6', '10', '12'] },
-  { q: 'what gas do plants absorb from the air?', a: 'CO2', wrong: ['Oxygen', 'Nitrogen', 'Helium'] },
+const TRIVIA_LOCAL = [
+  { id: 'loc1', q: 'Which planet is known as the Red Planet?', a: 'Mars', w: ['Venus', 'Jupiter', 'Saturn'] },
+  { id: 'loc2', q: 'How many sides does a hexagon have?', a: '6', w: ['5', '7', '8'] },
+  { id: 'loc3', q: 'What is the chemical symbol for gold?', a: 'Au', w: ['Ag', 'Gd', 'Go'] },
+  { id: 'loc4', q: 'Which cheese is traditionally used on Margherita pizza?', a: 'Mozzarella', w: ['Cheddar', 'Gouda', 'Brie'] },
+  { id: 'loc5', q: 'What is the largest ocean on Earth?', a: 'Pacific', w: ['Atlantic', 'Indian', 'Arctic'] },
+  { id: 'loc6', q: 'How many legs does a spider have?', a: '8', w: ['6', '10', '12'] },
+  { id: 'loc7', q: 'What gas do plants primarily absorb from the air?', a: 'CO2', w: ['Oxygen', 'Nitrogen', 'Helium'] },
+  { id: 'loc8', q: 'Which continent is the Sahara Desert located on?', a: 'Africa', w: ['Asia', 'Australia', 'South America'] },
+  { id: 'loc9', q: 'What is the hardest natural mineral on Earth?', a: 'Diamond', w: ['Quartz', 'Ruby', 'Topaz'] },
+  { id: 'loc10', q: 'Which planet is famous for its prominent ring system?', a: 'Saturn', w: ['Mercury', 'Mars', 'Venus'] },
+  { id: 'loc11', q: 'How many minutes are in three hours?', a: '180', w: ['120', '150', '210'] },
+  { id: 'loc12', q: 'What is the capital city of Japan?', a: 'Tokyo', w: ['Kyoto', 'Osaka', 'Seoul'] },
+  { id: 'loc13', q: 'Which animal is the largest living rodent on Earth?', a: 'Capybara', w: ['Beaver', 'Porcupine', 'Marmot'] },
+  { id: 'loc14', q: 'How many colors appear in a classic rainbow?', a: '7', w: ['5', '6', '8'] },
+  { id: 'loc15', q: 'What is the boiling point of water at sea level in Celsius?', a: '100', w: ['90', '110', '212'] },
+  { id: 'loc16', q: 'Which country is home to the Great Barrier Reef?', a: 'Australia', w: ['Brazil', 'Indonesia', 'Mexico'] },
+  { id: 'loc17', q: 'Which instrument has 88 standard keys?', a: 'Piano', w: ['Violin', 'Harp', 'Flute'] },
+  { id: 'loc18', q: 'What is the chemical symbol for water?', a: 'H2O', w: ['HO2', 'CO2', 'O2H'] },
+  { id: 'loc19', q: 'Which metal is liquid at room temperature?', a: 'Mercury', w: ['Silver', 'Copper', 'Zinc'] },
+  { id: 'loc20', q: 'How many bones are in the adult human body?', a: '206', w: ['186', '226', '250'] },
+  { id: 'loc21', q: 'What is the smallest prime number?', a: '2', w: ['1', '3', '0'] },
+  { id: 'loc22', q: 'Which planet is closest to the Sun?', a: 'Mercury', w: ['Venus', 'Mars', 'Earth'] },
+  { id: 'loc23', q: 'What is the capital city of France?', a: 'Paris', w: ['Lyon', 'Madrid', 'Brussels'] },
+  { id: 'loc24', q: 'Which organ pumps blood through the human body?', a: 'Heart', w: ['Lungs', 'Liver', 'Kidney'] },
+  { id: 'loc25', q: 'How many days are in a leap year?', a: '366', w: ['365', '364', '367'] },
+  { id: 'loc26', q: 'Which fruit is traditionally used to make guacamole?', a: 'Avocado', w: ['Mango', 'Lime', 'Tomato'] },
+  { id: 'loc27', q: 'What is the tallest mountain above sea level?', a: 'Mount Everest', w: ['K2', 'Kilimanjaro', 'Mont Blanc'] },
+  { id: 'loc28', q: 'How many players are on a standard soccer team on the field?', a: '11', w: ['9', '10', '12'] },
+  { id: 'loc29', q: 'Which language is primarily spoken in Brazil?', a: 'Portuguese', w: ['Spanish', 'French', 'Italian'] },
+  { id: 'loc30', q: 'What is the main gas in Earth atmosphere?', a: 'Nitrogen', w: ['Oxygen', 'Argon', 'Carbon Dioxide'] },
+  { id: 'loc31', q: 'Which ocean lies between Europe and North America?', a: 'Atlantic', w: ['Pacific', 'Indian', 'Arctic'] },
+  { id: 'loc32', q: 'How many degrees are in a right angle?', a: '90', w: ['45', '180', '60'] },
+  { id: 'loc33', q: 'Which chess piece can only move diagonally?', a: 'Bishop', w: ['Rook', 'Knight', 'Pawn'] },
+  { id: 'loc34', q: 'What is the fastest land animal?', a: 'Cheetah', w: ['Lion', 'Gazelle', 'Greyhound'] },
+  { id: 'loc35', q: 'Which planet is the largest in our Solar System?', a: 'Jupiter', w: ['Saturn', 'Neptune', 'Uranus'] },
+  { id: 'loc36', q: 'What currency is used in Japan?', a: 'Yen', w: ['Won', 'Yuan', 'Baht'] },
+  { id: 'loc37', q: 'How many strings does a standard guitar have?', a: '6', w: ['4', '5', '8'] },
+  { id: 'loc38', q: 'Which scientist formulated the three laws of motion?', a: 'Isaac Newton', w: ['Albert Einstein', 'Galileo', 'Nikola Tesla'] },
+  { id: 'loc39', q: 'What is the capital city of Italy?', a: 'Rome', w: ['Milan', 'Venice', 'Naples'] },
+  { id: 'loc40', q: 'Which vitamin is mainly produced when sunlight hits skin?', a: 'Vitamin D', w: ['Vitamin C', 'Vitamin A', 'Vitamin K'] },
+  { id: 'loc41', q: 'How many squares are on a standard chessboard?', a: '64', w: ['48', '56', '72'] },
+  { id: 'loc42', q: 'Which element has the chemical symbol Fe?', a: 'Iron', w: ['Fluorine', 'Gold', 'Lead'] },
+  { id: 'loc43', q: 'What is the longest river in South America?', a: 'Amazon', w: ['Nile', 'Mississippi', 'Danube'] },
+  { id: 'loc44', q: 'Which part of a plant carries out most photosynthesis?', a: 'Leaf', w: ['Root', 'Stem', 'Bark'] },
+  { id: 'loc45', q: 'How many bits make one byte?', a: '8', w: ['4', '16', '32'] },
 ];
+
+const QUEST_POOL = [
+  { id: 'fast_catch', label: 'Catch a wild rodent in under 10s', target: 1, xp: 200 },
+  { id: 'catch_3', label: 'Catch 3 wild rodents', target: 3, xp: 220 },
+  { id: 'solve_quiz', label: 'Solve a /earn quiz (Trivia, Math, or Unscramble)', target: 1, xp: 150 },
+  { id: 'open_pack', label: 'Open a Burrow Crate or Scratch Pack', target: 1, xp: 150 },
+  { id: 'casino_win', label: 'Win a /shady casino game', target: 1, xp: 160 },
+  { id: 'expedition', label: 'Complete a /squad expedition', target: 1, xp: 160 },
+];
+
+function ensureUserQuests(stats) {
+  const cur = Array.isArray(stats?.quests) ? stats.quests.filter((q) => q && q.id && q.target) : [];
+  const have = new Set(cur.map((q) => q.id));
+  while (cur.length < 3) {
+    const avail = QUEST_POOL.filter((q) => !have.has(q.id));
+    if (!avail.length) break;
+    const picked = pick(avail);
+    cur.push({ id: picked.id, label: picked.label, progress: 0, target: picked.target, xp: picked.xp });
+    have.add(picked.id);
+  }
+  return cur;
+}
+
+function calcRodentPower(species, ownedCount = 1) {
+  const base = Number(species?.power || 10);
+  const dupes = Math.max(0, Number(ownedCount || 1) - 1);
+  return Math.round(base * (1 + Math.min(0.30, dupes * 0.05)));
+}
+
+function scrambleWord(word) {
+  const arr = word.split('');
+  for (let tries = 0; tries < 10; tries++) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    const res = arr.join('');
+    if (res !== word) return res;
+  }
+  return word.slice(1) + word[0];
+}
+
+function generateUnscrambleQuiz(seenList = []) {
+  const seenSet = new Set(seenList || []);
+  let avail = UNSCRAMBLE_WORDS.filter((w) => !seenSet.has(w));
+  let resetSeen = false;
+  if (!avail.length) { avail = UNSCRAMBLE_WORDS; resetSeen = true; }
+  const answer = pick(avail);
+  const jumbled = scrambleWord(answer);
+  // Pick 3 realistic decoy words of similar length
+  const similar = UNSCRAMBLE_WORDS.filter((w) => w !== answer && Math.abs(w.length - answer.length) <= 1)
+    .sort(() => Math.random() - 0.5)
+    .slice(0, 3);
+  while (similar.length < 3) {
+    const w = pick(UNSCRAMBLE_WORDS);
+    if (w !== answer && !similar.includes(w)) similar.push(w);
+  }
+  const choices = [answer, ...similar].sort(() => Math.random() - 0.5);
+  const nextSeen = resetSeen ? [answer] : [...seenList, answer].slice(-160);
+  return {
+    q: jumbled,
+    sub: `${answer.length} letters`,
+    answer,
+    choices,
+    nextSeen,
+  };
+}
+
+function generateMathQuiz() {
+  const mode = rand(0, 5);
+  let q = '', ans = 0, distractors = [];
+  if (mode === 0) {
+    const a = rand(11, 39), b = rand(3, 9), c = rand(2, 7);
+    ans = a + b * c; q = `${a} + ${b} x ${c} = ?`;
+    distractors = [(a + b) * c, ans + rand(2, 6), Math.max(1, ans - rand(2, 6))];
+  } else if (mode === 1) {
+    const a = rand(28, 85), b = rand(14, 49), c = rand(9, 32);
+    ans = a + b - c; q = `${a} + ${b} - ${c} = ?`;
+    distractors = [ans + 10, Math.max(1, ans - 10), ans + rand(2, 5)];
+  } else if (mode === 2) {
+    const pct = pick([10, 20, 25, 50]);
+    const mult = pct === 25 ? 4 : pct === 20 ? 5 : pct === 10 ? 10 : 2;
+    const base = rand(4, 18) * mult;
+    ans = Math.round((pct / 100) * base); q = `${pct}% of ${base} = ?`;
+    distractors = [ans + rand(2, 7), Math.max(1, ans - rand(2, 6)), ans * 2];
+  } else if (mode === 3) {
+    const a = rand(2, 7), x = rand(3, 12), b = rand(4, 19);
+    const rhs = a * x + b; ans = x; q = `${a}x + ${b} = ${rhs}   (x = ?)`;
+    distractors = [x + 1, Math.max(1, x - 1), x + 2];
+  } else if (mode === 4) {
+    const n = rand(4, 12), k = rand(5, 25);
+    ans = n * n + k; q = `${n}^2 + ${k} = ?`;
+    distractors = [n * 2 + k, ans + rand(3, 9), Math.max(1, ans - rand(3, 8))];
+  } else {
+    const b = rand(3, 9), qv = rand(4, 14), c = rand(5, 22);
+    const a = b * qv; ans = qv + c; q = `${a} / ${b} + ${c} = ?`;
+    distractors = [ans + rand(2, 6), Math.max(1, ans - rand(2, 5)), qv + c + b];
+  }
+  const set = new Set([String(ans)]);
+  for (const d of distractors) { if (d > 0 && set.size < 4) set.add(String(d)); }
+  let bump = 1;
+  while (set.size < 4) set.add(String(ans + (bump++) * 3));
+  return { q, sub: 'Mental math - no calculator!', answer: String(ans), choices: [...set].sort(() => Math.random() - 0.5) };
+}
+
+async function fetchLiveTrivia(seenList = []) {
+  const seenSet = new Set(seenList || []);
+  // 1. Try The Trivia API v2 (14,796+ questions, free, no API key!)
+  try {
+    const r = await fetch('https://the-trivia-api.com/v2/questions?limit=15&difficulties=easy,medium', {
+      headers: { 'User-Agent': 'EutychusJrDiscordBot/4.0' },
+      signal: AbortSignal.timeout(2400),
+    });
+    if (r.ok) {
+      const list = await r.json();
+      const usable = (Array.isArray(list) ? list : []).filter((item) => {
+        const qTxt = item?.question?.text || '';
+        const ans = item?.correctAnswer || '';
+        const inc = Array.isArray(item?.incorrectAnswers) ? item.incorrectAnswers : [];
+        if (!qTxt || qTxt.length > 125 || !ans || ans.length > 36 || inc.length < 3) return false;
+        if (inc.some((x) => !x || x.length > 36)) return false;
+        return !seenSet.has(String(item.id));
+      });
+      if (usable.length) {
+        const item = pick(usable);
+        const choices = [item.correctAnswer, ...item.incorrectAnswers.slice(0, 3)].sort(() => Math.random() - 0.5);
+        return {
+          id: String(item.id),
+          q: item.question.text,
+          sub: String(item.category || 'general').replace(/_/g, ' ').toUpperCase(),
+          answer: item.correctAnswer,
+          choices,
+        };
+      }
+    }
+  } catch {}
+
+  // 2. Backup: Open Trivia DB (5,000+ questions, url3986 encoded, free, no key!)
+  try {
+    const r = await fetch('https://opentdb.com/api.php?amount=10&type=multiple&encode=url3986', {
+      signal: AbortSignal.timeout(2400),
+    });
+    if (r.ok) {
+      const j = await r.json();
+      const usable = (j?.results || []).map((item) => {
+        const q = decodeURIComponent(item.question || '');
+        const a = decodeURIComponent(item.correct_answer || '');
+        const w = (item.incorrect_answers || []).map((x) => decodeURIComponent(x || ''));
+        const id = `otdb_${hash32(q).toFixed(6)}`;
+        return { id, q, a, w, cat: decodeURIComponent(item.category || 'Trivia') };
+      }).filter((x) => x.q && x.q.length <= 125 && x.a && x.a.length <= 36 && x.w.length === 3 && x.w.every((y) => y.length <= 36) && !seenSet.has(x.id));
+      if (usable.length) {
+        const item = pick(usable);
+        return { id: item.id, q: item.q, sub: item.cat.slice(0, 34).toUpperCase(), answer: item.a, choices: [item.a, ...item.w].sort(() => Math.random() - 0.5) };
+      }
+    }
+  } catch {}
+
+  // 3. Local 45-question fallback (skipping seen)
+  let pool = TRIVIA_LOCAL.filter((x) => !seenSet.has(x.id));
+  if (!pool.length) pool = TRIVIA_LOCAL;
+  const item = pick(pool);
+  return { id: item.id, q: item.q, sub: 'GENERAL KNOWLEDGE', answer: item.a, choices: [item.a, ...item.w].sort(() => Math.random() - 0.5) };
+}
 
 const KITCHEN_STEPS = [
   { key: 'base', prompt: 'step 1/3: pick base', opts: ['Fresh', 'Aged', 'Creamy'] },
@@ -191,7 +515,7 @@ const BAD_WIKI_RE = /dead|death|roadkill|corpse|carcass|killed|trap|snake|surger
 const COMMANDS = [
   {
     name: 'chips',
-    description: 'open your cheese chips wallet card, leaderboard (with member rank), or live market',
+    description: 'open your cheese chips wallet card or the live cheese market graph',
     options: [
       {
         name: 'view',
@@ -200,11 +524,57 @@ const COMMANDS = [
         required: false,
         choices: [
           { name: 'wallet card', value: 'wallet' },
-          { name: 'leaderboard', value: 'board' },
           { name: 'live market graph', value: 'market' },
         ],
       },
-      { name: 'member', description: 'view someone else card or check their rank on leaderboard', type: 6, required: false },
+      { name: 'member', description: 'view someone else wallet card', type: 6, required: false },
+    ],
+  },
+  {
+    name: 'rankings',
+    description: 'view the Burrow Rankings (richest, most rodents, fastest catch, top squads)',
+    options: [
+      {
+        name: 'tab',
+        description: 'which ranking board to open',
+        type: 3,
+        required: false,
+        choices: [
+          { name: 'richest (cheese chips)', value: 'chips' },
+          { name: 'most rodents caught', value: 'rodents' },
+          { name: 'fastest catch reflex', value: 'fastest' },
+          { name: 'strongest squads', value: 'squads' },
+        ],
+      },
+      { name: 'member', description: 'check a member exact rank on the board', type: 6, required: false },
+    ],
+  },
+  {
+    name: 'wrapped',
+    description: 'open your personal Burrow Wrapped recap with percentiles and Rat Pass chart',
+  },
+  {
+    name: 'fake',
+    description: 'drop a fake wild rodent spawn to troll the channel (10m cooldown)',
+    options: [
+      { name: 'species', description: 'optional species name or id to fake', type: 3, required: false },
+    ],
+  },
+  {
+    name: 'luck',
+    description: 'cheer a friend (+1 Lucky Charm) or playfully jinx someone (4h cooldown)',
+    options: [
+      {
+        name: 'action',
+        description: 'cheer or jinx',
+        type: 3,
+        required: true,
+        choices: [
+          { name: 'cheer (give +1 Lucky Charm)', value: 'cheer' },
+          { name: 'jinx (playful cheese roast)', value: 'jinx' },
+        ],
+      },
+      { name: 'member', description: 'who to target', type: 6, required: true },
     ],
   },
   {
@@ -313,7 +683,7 @@ const COMMANDS = [
           { name: 'equip rodent to slot (1-3)', value: 'equip' },
           { name: 'auto-equip strongest 3', value: 'auto' },
           { name: 'send on expedition (4h)', value: 'expedition' },
-          { name: 'battle another member', value: 'battle' },
+          { name: 'battle another member (2h cd)', value: 'battle' },
         ],
       },
       { name: 'slot', description: 'squad slot 1, 2, or 3 (for equip)', type: 4, required: false, min_value: 1, max_value: 3 },
@@ -344,10 +714,10 @@ const COMMANDS = [
         { name: 'forage scan (4h)', value: 'forage' },
         { name: 'garden dig grid (3h shared)', value: 'dig' },
         { name: 'stall haggle (3h shared)', value: 'haggle' },
-        { name: 'cheese kitchen order (3h shared)', value: 'kitchen' },
-        { name: 'unscramble word (6h shared)', value: 'unscramble' },
-        { name: 'quick math (6h shared)', value: 'math' },
-        { name: 'trivia (6h shared)', value: 'trivia' },
+        { name: 'cheese kitchen memory rush (3h, 15s)', value: 'kitchen' },
+        { name: 'unscramble word (4h shared, 12s)', value: 'unscramble' },
+        { name: 'quick math (4h shared, 10s)', value: 'math' },
+        { name: 'trivia (4h shared, 8s)', value: 'trivia' },
       ],
     }],
   },
@@ -664,7 +1034,7 @@ function updateMsg(text, opts = {}) {
 }
 
 function buildCardMessage(origin, view, targetId, targetName, avatarHash) {
-  const safeView = ['wallet', 'board', 'market'].includes(view) ? view : 'wallet';
+  const safeView = view === 'market' ? 'market' : 'wallet';
   const params = new URLSearchParams({ view: safeView, uid: targetId, _ts: String(Date.now()) });
   if (targetName) params.set('name', targetName);
   if (avatarHash && avatarHash !== '0') {
@@ -673,7 +1043,6 @@ function buildCardMessage(origin, view, targetId, targetName, avatarHash) {
   const avTag = avatarHash && avatarHash.length <= 40 ? avatarHash : '0';
   const tabs = [
     { id: 'wallet', label: 'Wallet' },
-    { id: 'board', label: 'Board' },
     { id: 'market', label: 'Market' },
   ];
   return buildV2Data({
@@ -683,6 +1052,162 @@ function buildCardMessage(origin, view, targetId, targetName, avatarHash) {
       components: tabs.map((t) => ({ type: 2, style: t.id === safeView ? 1 : 2, label: t.label, custom_id: `cv:${t.id}:${targetId}:${avTag}` })),
     }],
   });
+}
+
+async function buildRankingsPayload(origin, tab, targetId) {
+  const safeTab = ['chips', 'rodents', 'fastest', 'squads'].includes(tab) ? tab : 'chips';
+  const imgUrl = animUrl(origin, { view: 'rankings', tab: safeTab, uid: targetId || '' });
+
+  let extraLine = '';
+  if (safeTab === 'rodents') {
+    const [allSp, allOwn] = await Promise.all([
+      getSpeciesAll(),
+      sb('user_rodents?select=user_id,species_id,count&limit=2000'),
+    ]);
+    const ownersBySp = {};
+    for (const r of (allOwn || [])) {
+      if (!ownersBySp[r.species_id]) ownersBySp[r.species_id] = new Set();
+      ownersBySp[r.species_id].add(r.user_id);
+    }
+    const rarest = [...(allSp || [])]
+      .filter((s) => ownersBySp[s.id] && ownersBySp[s.id].size > 0)
+      .sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier) || b.sell_value - a.sell_value)[0];
+    if (rarest) {
+      const mentions = [...ownersBySp[rarest.id]].slice(0, 4).map((id) => `<@${id}>`).join(', ');
+      extraLine = `Rarest rodent owned: **${rarest.name}** (${rarest.tier.toUpperCase()}) - ${mentions}`;
+    }
+  }
+
+  const tabs = [
+    { id: 'chips', label: 'Richest' },
+    { id: 'rodents', label: 'Rodents' },
+    { id: 'fastest', label: 'Fastest' },
+    { id: 'squads', label: 'Squads' },
+  ];
+
+  return buildV2Data({
+    image: imgUrl,
+    text: extraLine || 'Switch categories below or open the Catalogue.',
+    components: [{
+      type: 1,
+      components: [
+        ...tabs.map((t) => ({ type: 2, style: t.id === safeTab ? 1 : 2, label: t.label, custom_id: `rk:${t.id}:${targetId || '0'}` })),
+        { type: 2, style: 2, label: 'Catalogue', custom_id: `rkcat:${targetId || '0'}` },
+      ],
+    }],
+  });
+}
+
+async function buildWrappedPayload(origin, uid, uname, page = 0) {
+  const safePage = Math.max(0, Math.min(3, Number(page || 0)));
+  const [user, allUsers, myRodents, allRodents, allSpecies] = await Promise.all([
+    getUser(uid, uname),
+    sb('economy_users?select=user_id,total_catches,pass_xp,stats&limit=200'),
+    sb(`user_rodents?user_id=eq.${encodeURIComponent(uid)}&select=*`),
+    sb('user_rodents?select=user_id,species_id,count&limit=2500'),
+    getSpeciesAll(),
+  ]);
+
+  const stats = user.stats && typeof user.stats === 'object' ? user.stats : {};
+  const spMap = Object.fromEntries((allSpecies || []).map((s) => [s.id, s]));
+  const totalUsers = Math.max(1, (allUsers || []).length);
+  const topPct = (myVal, arr) => {
+    const above = arr.filter((v) => v > myVal).length;
+    return Math.max(1, Math.min(100, Math.round(((above + 1) / Math.max(1, arr.length)) * 100)));
+  };
+
+  const myOwnedSum = (myRodents || []).reduce((s, r) => s + Number(r.count || 0), 0);
+  const ownedByU = {};
+  for (const r of (allRodents || [])) ownedByU[r.user_id] = (ownedByU[r.user_id] || 0) + Number(r.count || 0);
+  const allOwnedCounts = (allUsers || []).map((u) => ownedByU[u.user_id] || 0);
+  const allCatches = (allUsers || []).map((u) => Number(u.total_catches || 0));
+  const allPacks = (allUsers || []).map((u) => Number(u.stats?.packs_opened || 0));
+  const allFast = (allUsers || []).map((u) => Number(u.stats?.fast_catches || 0));
+
+  const navBtns = [];
+  if (safePage > 0) navBtns.push({ type: 2, style: 2, label: 'Back', custom_id: `wr:${uid}:${safePage - 1}` });
+  if (safePage < 3) navBtns.push({ type: 2, style: 1, label: 'Continue', custom_id: `wr:${uid}:${safePage + 1}` });
+  const navRow = navBtns.length ? [{ type: 1, components: navBtns }] : [];
+
+  if (safePage === 0) {
+    const myCatches = Number(user.total_catches || 0);
+    const myPacks = Number(stats.packs_opened || 0);
+    const myFast = Number(stats.fast_catches || 0);
+    const body = [
+      'Here is what you got up to in the Burrow:',
+      '',
+      `**${num(myOwnedSum)}** rodents in your zoo *(top ${topPct(myOwnedSum, allOwnedCounts)}%)*`,
+      `**${num(myCatches)}** wild catches done *(top ${topPct(myCatches, allCatches)}%)*`,
+      `**${num(myPacks)}** crates & packs opened *(top ${topPct(myPacks, allPacks)}%)*`,
+      `**${num(myFast)}** sub-2s lightning catches *(top ${topPct(myFast, allFast)}%)*`,
+      '',
+      `Page 1 / 4  |  Server members ranked: ${totalUsers}`,
+    ].join('
+');
+    return buildV2Data({ title: `${uname}'s Burrow Wrapped`, text: body, components: navRow, ephemeral: true });
+  }
+
+  if (safePage === 1) {
+    const pState = computePassState(user.pass_xp || 0);
+    const monthly = stats.monthly_xp && typeof stats.monthly_xp === 'object' ? stats.monthly_xp : {};
+    const curYr = new Date(Date.now() + 5.5 * 3600e3).getUTCFullYear();
+    const curMo = new Date(Date.now() + 5.5 * 3600e3).getUTCMonth();
+    const arr = Array.from({ length: 12 }, (_, m) => Number(monthly[`${curYr}-${String(m + 1).padStart(2, '0')}`] || 0));
+    if (arr.every((v) => v === 0) && Number(user.pass_xp || 0) > 0) arr[curMo] = Number(user.pass_xp || 0);
+    const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    let bestIdx = curMo, bestVal = -1;
+    arr.forEach((v, i) => { if (v > bestVal) { bestVal = v; bestIdx = i; } });
+    const img = animUrl(origin, { anim: 'wrappedxp', m: arr.join(','), tot: String(user.pass_xp || 0), lvl: String(pState.level), best: monthNames[bestIdx] });
+    const body = [
+      `**${num(user.pass_xp || 0)} XP** earned total`,
+      `**${pState.level} levels** completed (title: **@${pState.title}**)`,
+      `**${monthNames[bestIdx]}** was your biggest month (${num(bestVal)} XP)`,
+      '',
+      'Page 2 / 4',
+    ].join('
+');
+    return buildV2Data({ title: 'The Rat Pass', image: img, text: body, components: navRow, ephemeral: true });
+  }
+
+  if (safePage === 2) {
+    const sorted = [...(myRodents || [])].sort((a, b) => Number(b.count || 0) - Number(a.count || 0));
+    const fav = sorted[0];
+    if (!fav) {
+      return buildV2Data({ title: 'Your Fav Rodent', text: 'You have not caught a rodent yet - grab one in the catch channel first!
+
+Page 3 / 4', components: navRow, ephemeral: true });
+    }
+    const sp = spMap[fav.species_id] || { name: fav.species_id, tier: 'common' };
+    const peerCounts = (allRodents || []).filter((r) => r.species_id === fav.species_id).map((r) => Number(r.count || 0));
+    const pct = topPct(Number(fav.count || 0), peerCounts.length ? peerCounts : [Number(fav.count || 0)]);
+    const body = [
+      `## ${sp.name} (${String(sp.tier || 'common').toUpperCase()})`,
+      `You caught **${num(fav.count)}** of them!`,
+      `You are in the **top ${pct}%** of **${sp.name}** collectors in this server.`,
+      '',
+      'Page 3 / 4',
+    ].join('
+');
+    return buildV2Data({ title: 'Your Fav Rodent', image: fav.last_image_url || undefined, text: body, components: navRow, ephemeral: true });
+  }
+
+  const gifts = Number(stats.gifts_sent || 0);
+  const upgrades = Number(stats.pack_upgrades || 0);
+  const rains = Number(stats.rains_started || 0);
+  const quizzes = Number(stats.quiz_wins || 0);
+  const cheers = Number(stats.cheers_sent || 0);
+  const body = [
+    'Throwing a few more numbers at you:',
+    '',
+    `**${num(gifts)}** rodents gifted *(top ${topPct(gifts, (allUsers || []).map((u) => Number(u.stats?.gifts_sent || 0)))}%)*`,
+    `**${num(upgrades)}** crate upgrades rolled *(top ${topPct(upgrades, (allUsers || []).map((u) => Number(u.stats?.pack_upgrades || 0)))}%)*`,
+    `**${num(rains)}** lures & rains dropped *(top ${topPct(rains, (allUsers || []).map((u) => Number(u.stats?.rains_started || 0)))}%)*`,
+    `**${num(quizzes)}** speed quizzes beat | **${num(cheers)}** friends cheered`,
+    '',
+    'Page 4 / 4  |  Thanks for playing in the Burrow!',
+  ].join('
+');
+  return buildV2Data({ title: 'More Stats', text: body, components: navRow, ephemeral: true });
 }
 
 function verifySig(rawBuf, sig, ts) {
@@ -962,7 +1487,7 @@ async function runBurrowScript(script, { origin, uid, uname, channelId }) {
 }
 
 // Award Achievements + Scaling Rat Pass XP atomically (always reads fresh user when needed so XP NEVER desyncs!)
-async function grantProgress(uid, maybeUser, { achIds = [], passXp = 0, passReason = '', statBump = {}, fresh = false } = {}) {
+async function grantProgress(uid, maybeUser, { achIds = [], passXp = 0, passReason = '', statBump = {}, questEvent = null, fresh = false } = {}) {
   const user = (!maybeUser || fresh) ? await getUser(uid) : maybeUser;
   const ach = new Set(Array.isArray(user.achievements) ? user.achievements : []);
   const unlocked = [];
@@ -982,7 +1507,66 @@ async function grantProgress(uid, maybeUser, { achIds = [], passXp = 0, passReas
   const stats = user.stats && typeof user.stats === 'object' ? { ...user.stats } : {};
   for (const [k, v] of Object.entries(statBump)) stats[k] = Number(stats[k] || 0) + Number(v || 0);
 
-  if (unlocked.length || xpGain > 0 || Object.keys(statBump).length) {
+  // Track monthly Rat Pass XP for /wrapped bar chart
+  if (xpGain > 0) {
+    const dIst = new Date(Date.now() + 5.5 * 3600e3);
+    const mKey = `${dIst.getUTCFullYear()}-${String(dIst.getUTCMonth() + 1).padStart(2, '0')}`;
+    const mMap = stats.monthly_xp && typeof stats.monthly_xp === 'object' ? { ...stats.monthly_xp } : {};
+    mMap[mKey] = Number(mMap[mKey] || 0) + xpGain;
+    stats.monthly_xp = mMap;
+  }
+
+  // Advance matching Rat Pass quests if questEvent passed
+  const completedQuests = [];
+  if (questEvent) {
+    const qList = ensureUserQuests(stats);
+    let qBonusXp = 0;
+    for (let i = 0; i < qList.length; i++) {
+      const q = qList[i];
+      const hit =
+        (questEvent === 'fast_catch' && q.id === 'fast_catch') ||
+        ((questEvent === 'catch' || questEvent === 'fast_catch') && q.id === 'catch_3') ||
+        (questEvent === 'solve_quiz' && q.id === 'solve_quiz') ||
+        (questEvent === 'open_pack' && q.id === 'open_pack') ||
+        (questEvent === 'casino_win' && q.id === 'casino_win') ||
+        (questEvent === 'expedition' && q.id === 'expedition');
+      if (hit) {
+        q.progress = Number(q.progress || 0) + 1;
+        if (q.progress >= Number(q.target || 1)) {
+          completedQuests.push({ label: q.label, xp: Number(q.xp || 150) });
+          qBonusXp += Number(q.xp || 150);
+          const otherIds = new Set(qList.map((x) => x.id));
+          const pool = QUEST_POOL.filter((x) => !otherIds.has(x.id));
+          const nxt = pick(pool.length ? pool : QUEST_POOL);
+          qList[i] = { id: nxt.id, label: nxt.label, progress: 0, target: nxt.target, xp: nxt.xp };
+        }
+      }
+    }
+    stats.quests = qList;
+    if (qBonusXp > 0) {
+      const finalXp = newXp + qBonusXp;
+      const finalSt = computePassState(finalXp);
+      const dIst = new Date(Date.now() + 5.5 * 3600e3);
+      const mKey = `${dIst.getUTCFullYear()}-${String(dIst.getUTCMonth() + 1).padStart(2, '0')}`;
+      stats.monthly_xp = { ...(stats.monthly_xp || {}), [mKey]: Number(stats.monthly_xp?.[mKey] || 0) + qBonusXp };
+      await saveUser(uid, { achievements: [...ach], pass_xp: finalXp, pass_level: finalSt.level, stats });
+      user.achievements = [...ach];
+      user.pass_xp = finalXp;
+      user.pass_level = finalSt.level;
+      user.stats = stats;
+      return {
+        unlocked,
+        completedQuests,
+        passInfo: {
+          xp: finalXp, level: finalSt.level, inLvl: finalSt.inLvl, need: finalSt.need,
+          gained: xpGain + qBonusXp, leveledUp: finalSt.level > oldState.level,
+          reason: completedQuests[0].label,
+        },
+      };
+    }
+  }
+
+  if (unlocked.length || xpGain > 0 || Object.keys(statBump).length || completedQuests.length) {
     await saveUser(uid, { achievements: [...ach], pass_xp: newXp, pass_level: newState.level, stats });
     user.achievements = [...ach];
     user.pass_xp = newXp;
@@ -1001,7 +1585,7 @@ async function grantProgress(uid, maybeUser, { achIds = [], passXp = 0, passReas
         reason: passReason || (unlocked.length ? 'Unlocked a new badge' : 'Quest progress'),
       }
     : null;
-  return { unlocked, passInfo };
+  return { unlocked, passInfo, completedQuests };
 }
 
 function cdLeft(user, key) {
@@ -1017,6 +1601,24 @@ function fmtWait(ms) {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
+
+async function ensureNoActiveGame(uid) {
+  const rows = await sb(`economy_games?user_id=eq.${encodeURIComponent(uid)}&status=eq.active&select=id,kind,state,created_at&limit=5`);
+  const now = Date.now();
+  for (const r of (rows || [])) {
+    if (r.kind === 'bonus' || r.kind === 'crate' || r.kind === 'scratch') continue;
+    const exp = Number(r.state?.expires_at || 0);
+    const created = r.created_at ? new Date(r.created_at).getTime() : 0;
+    const stale = (exp > 0 && now > exp) || (created > 0 && now - created > 120_000);
+    if (stale) {
+      sb(`economy_games?id=eq.${encodeURIComponent(r.id)}`, { method: 'PATCH', body: { status: 'done' } }).catch(() => {});
+    } else {
+      return `you already have an active **${r.kind}** game running - finish it first!`;
+    }
+  }
+  return null;
+}
+
 const stashBtn = (uid) => [{
   type: 1,
   components: [{ type: 2, style: 2, label: 'Stash in Vault', custom_id: `dep:${uid}` }],
@@ -1024,16 +1626,13 @@ const stashBtn = (uid) => [{
 
 // ===== BONUS CATCH PUZZLE GENERATOR (Cat Bot Style!) =====
 function makeBonusPuzzle(speciesId, speciesName, tier) {
-  const kind = rand(0, 3);
+  const kind = rand(0, 4);
   if (kind === 0) {
-    // Count a specific letter in a short rat sentence
-    const sentences = [
-      'cheddar mice sneak through cheese tunnels',
-      'hungry rats stack crunchy cheddar chips',
-      'sleepy hamsters hide seeds under floorboards',
-      'golden capybaras chill beside warm streams',
-    ];
-    const s = pick(sentences);
+    const adjs = ['cheddar','sleepy','hungry','golden','tiny','sneaky','fluffy','swift','clever','crispy','fuzzy','royal'];
+    const nouns = ['mice','rats','hamsters','gerbils','squirrels','dormice','capybaras','rodents'];
+    const verbs = ['sneak through','stack crunchy','hide seeds in','sprint across','guard shiny','collect warm'];
+    const places = ['cheese tunnels','wooden floorboards','secret pantries','cozy burrows','bakery vents','cellar vaults'];
+    const s = `${pick(adjs)} ${pick(nouns)} ${pick(verbs)} ${pick(places)}`;
     const letters = [...new Set(s.replace(/[^a-z]/g, '').split(''))].filter((ch) => {
       const cnt = s.split(ch).length - 1;
       return cnt >= 2 && cnt <= 6;
@@ -1050,34 +1649,30 @@ function makeBonusPuzzle(speciesId, speciesName, tier) {
     };
   }
   if (kind === 1) {
-    // Pick the biggest expression
     const exps = [
       { txt: `${rand(4, 9)} x ${rand(4, 9)}` },
-      { txt: `${rand(12, 30)} + ${rand(15, 35)}` },
-      { txt: `${rand(60, 95)} - ${rand(10, 30)}` },
-      { txt: `${rand(5, 8)} x ${rand(5, 8)}` },
+      { txt: `${rand(14, 34)} + ${rand(15, 36)}` },
+      { txt: `${rand(62, 98)} - ${rand(10, 32)}` },
+      { txt: `${rand(5, 9)} x ${rand(5, 8)}` },
     ].map((e) => {
       const [a, op, b] = e.txt.split(' ');
       const val = op === 'x' ? Number(a) * Number(b) : op === '+' ? Number(a) + Number(b) : Number(a) - Number(b);
       return { txt: e.txt, val };
     });
-    // Guarantee unique max
     exps.sort((a, b) => b.val - a.val);
     if (exps[0].val === exps[1].val) { exps[0].txt = `${exps[0].val + 5} + 2`; exps[0].val += 7; }
-    const ans = exps[0].txt;
     return {
       speciesId, speciesName, tier,
       q: 'Which expression gives the **BIGGEST** number?',
-      answer: ans,
+      answer: exps[0].txt,
       choices: exps.map((e) => e.txt).sort(() => Math.random() - 0.5),
     };
   }
   if (kind === 2) {
-    // Prime check
-    const primes = [29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73];
-    const notPrimes = [27, 33, 39, 45, 49, 51, 57, 63, 69, 77, 81, 91];
+    const primes = [29,31,37,41,43,47,53,59,61,67,71,73,79,83,89,97,101,103,107,109,113,127,131,137,139,149,151,157,163,167,173,179];
+    const comps = [27,33,39,45,49,51,57,63,69,77,81,87,91,93,99,105,111,117,119,121,123,129,133,141,143,147,153,159,161,169,171,177];
     const isP = Math.random() < 0.5;
-    const n = pick(isP ? primes : notPrimes);
+    const n = pick(isP ? primes : comps);
     return {
       speciesId, speciesName, tier,
       q: `Is **${n}** a prime number?`,
@@ -1085,8 +1680,22 @@ function makeBonusPuzzle(speciesId, speciesName, tier) {
       choices: ['Yes, prime', 'No, not prime'],
     };
   }
-  // Order of operations
-  const a = rand(3, 12), b = rand(2, 8), c = rand(2, 6);
+  if (kind === 3) {
+    // Number pattern sequence
+    const start = rand(2, 9), step = rand(2, 6);
+    const seq = [start];
+    for (let i = 0; i < 4; i++) seq.push(seq[seq.length - 1] * 2 + step);
+    const ans = seq.pop();
+    const opts = new Set([ans, ans + step, Math.max(1, ans - step), ans + rand(2, 9)]);
+    while (opts.size < 4) opts.add(ans + rand(10, 20));
+    return {
+      speciesId, speciesName, tier,
+      q: `What number comes next?\n**\`${seq.join(', ')}, ?\`**`,
+      answer: String(ans),
+      choices: [...opts].map(String).sort(() => Math.random() - 0.5),
+    };
+  }
+  const a = rand(3, 14), b = rand(2, 8), c = rand(2, 7);
   const ans = a + b * c;
   const opts = new Set([ans, (a + b) * c, ans + rand(1, 5), Math.max(1, ans - rand(1, 4))]);
   while (opts.size < 4) opts.add(ans + rand(6, 14));
@@ -1811,15 +2420,18 @@ async function grantRodentToUser(uid, uname, species, { catchMs = null, imageUrl
   if (species.id === 'glitch_hamster') achIds.push('timeline_glitch');
   if (newWallet + Number(user.vault || 0) >= 10000) achIds.push('rich_10k');
 
+  const statBump = {};
+  if (catchMs !== null && catchMs < 2000) statBump.fast_catches = 1;
+  const qEv = catchMs !== null ? (catchMs < 10000 ? 'fast_catch' : 'catch') : null;
   const xpGain = ['legendary', 'secret'].includes(species.tier) ? 220 : ['epic', 'mythic'].includes(species.tier) ? 130 : 65;
-  const prog = await grantProgress(uid, user, { achIds, passXp: xpGain, passReason: `Caught ${species.name}`, fresh: true });
+  const prog = await grantProgress(uid, user, { achIds, passXp: xpGain, passReason: `Caught ${species.name}`, statBump, questEvent: qEv, fresh: true });
   let scriptNotes = [];
   if (species.action_script) {
     const sr = await runBurrowScript(species.action_script, { origin: 'https://eutychus-jr.vercel.app', uid, uname, channelId: null }).catch(() => ({ notes: [] }));
     scriptNotes = sr.notes || [];
   }
 
-  return { isNew, bonus, totalCatches, newWallet, unlocked: prog.unlocked, passInfo: prog.passInfo, scriptNotes };
+  return { isNew, bonus, totalCatches, newWallet, unlocked: prog.unlocked, passInfo: prog.passInfo, completedQuests: prog.completedQuests || [], scriptNotes };
 }
 
 // ===== CAT-BOT-STYLE UNIFIED PROFILE HUB (/inventory, /zoo, /pass, /stats) =====
@@ -1930,7 +2542,7 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
 
     const innerBtns = [
       { type: 2, style: 2, label: 'Wallet', custom_id: `cv:wallet:${targetId}:${avTag}` },
-      { type: 2, style: 2, label: 'Board', custom_id: `cv:board:${targetId}:${avTag}` },
+      { type: 2, style: 2, label: 'Rankings', custom_id: `rk:rodents:${targetId}` },
     ];
     if (isOwner && dupeCount > 0) {
       innerBtns.push({ type: 2, style: 4, label: `Sell ${dupeCount} dupes (+${num(dupeVal)})`, custom_id: `zsell:${targetId}` });
@@ -1957,13 +2569,16 @@ async function renderHubPayload(origin, viewerId, targetId, tab = 'zoo', page = 
       lvl: String(passLvl), xp: String(pState.inLvl), max: String(pState.need),
       uncl: String(unclaimed), ttl: pState.title, nxt: rewardDesc(nextLvl),
     });
+    const activeQuests = ensureUserQuests(stats);
+    const questLines = activeQuests.map((q) => `• ${q.label} (**${q.progress || 0}/${q.target}**) -> **+${q.xp} XP**`).join('\n');
     const passText = [
       `Passive skill: **@${pState.title}** (+${Math.round((pState.passiveMult - 1) * 100)}% passive bonus on /earn)`,
       unclaimed > 0
         ? `You have **${unclaimed} unclaimed Rat Pass reward${unclaimed > 1 ? 's' : ''}** ready!`
         : `Need **${num(pState.need - pState.inLvl)} more XP** to hit Level ${passLvl + 1}.`,
       '',
-      '**XP Sources:** Catch **+65..220** | Bonus Puzzle **+180** | Badge **+200** | Games **+40..90** | Packs **+90**',
+      '**Active Rat Pass Quests:**',
+      questLines,
     ].join('\n');
     containerKids.push({ type: 10, content: passText });
     if (isOwner && unclaimed > 0) {
@@ -2090,54 +2705,56 @@ function buildHelpPayload(viewerId, tab = 'start') {
   const bodies = {
     start: [
       '## Welcome to Eutychus Jr.',
-      'Your currency here is **cheese chips**. Earn them from bright-side jobs, wild rodent catches, stocks, or shady street games.',
+      'Your currency here is **cheese chips**. Catch wild rodents, build a 3-rodent squad, play quick games, or trade cheese stocks.',
       '',
-      '• `/chips` opens your animated wallet card, leaderboard (pick a member to find their exact rank), or live stock chart',
-      '• `/inventory` opens your all-in-one hub for Zoo, Rat Pass, Achievements, Items, and Stats',
-      '• `/vault` keeps your cheese chips safe from robbers',
-      '• `/pay` sends cheese chips to another member (5% tax)',
-      '• `/bounty` checks the wanted list or puts a bounty on someone',
+      '• `/chips` opens your animated wallet card or live cheese market graph',
+      '• `/rankings` shows the **Burrow Rankings** (Richest, Most Rodents, Fastest Catch, Top Squads)',
+      '• `/inventory` opens your full profile hub (Zoo, Rat Pass, Badges, Items, Stats)',
+      '• `/wrapped` shows your private multi-page recap with server percentiles & Rat Pass chart',
+      '• `/vault` keeps your cheese chips safe from robbers | `/pay` sends chips (5% tax)',
+      '• `/luck` lets you cheer a friend (+1 Lucky Charm) or playfully jinx a rival (4h cd)',
     ].join('\n'),
     catch: [
-      '## Wild Rodents, Bonus Puzzles, and Rat Pass',
-      'Wild rodents drop in the catch channel and **never disappear** until someone catches them.',
+      '## Wild Rodents, Quests & Community Photos',
+      'Wild rodents drop in the catch channel and wait until someone grabs them.',
       '',
-      '• Tap the **real grab button** (watch out for decoy buttons!) as fast as you can',
-      '• Catching a rodent can trigger a **Bonus Challenge** puzzle. Get it right for extra copies, bonus cheese chips, and a shot at a free crate',
-      '• `/catalogue` shows every rodent, its exact spawn %, cheese chip value, and how many exist in the server',
-      '• `/last` tells you if a rodent is waiting right now and who grabbed the last one',
-      '• `/pass` tracks your **Rat Pass** XP and lets you claim free crates, scratch packs, lures, and cheese chips every level',
-      '• `/submit` lets you submit funny or spot-on rodent photos for any species (+500 cheese chips when staff approves!)',
+      '• Tap the **real grab button** fast! Catching gives bonus cheese chips, and sometimes triggers a **Lucky Double** (2 copies at once!)',
+      '• Rare catches can drop a **20-second Bonus Puzzle** for extra copies, chips, and crate chances',
+      '• `/catalogue` shows every species, live spawn %, value, and server count | `/last` checks the latest catch',
+      '• `/pass` shows your **Rat Pass** level, **3 active quests** (+150..220 XP each), and claimable rewards',
+      '• `/submit` lets you upload funny or clean rodent pics for any species (+500 cheese chips when staff approves!)',
+      '• `/fake` drops a fake spawn to troll the channel (10m cd)',
     ].join('\n'),
     games: [
-      '## Bright-Side (/earn) vs Shady (/shady)',
-      'Your actions shift your **karma**. Staying Honest (+5) gives +10% on `/earn`; going Outlaw (-5) gives +15% on shady heists and crimes.',
+      '## Bright Side (`/earn`) vs Shady Side (`/shady`)',
+      'Cooldowns start the moment you open a game (no rerolling), and speed quizzes render as non-copyable cards.',
       '',
       '**Bright Side (`/earn`):**',
-      '• `daily`, `burrow` (passive daily stash), `work`, `forage`',
-      '• `dig` (3x3 garden grid), `haggle` (cheese stall), `kitchen` (build the order)',
-      '• `unscramble`, `math`, `trivia`',
+      '• `daily` (24h), `burrow` (24h passive), `work` (6h), `forage` (4h)',
+      '• `dig` (3x3 grid), `haggle` (stall), `kitchen` (**15s memory rush** - ticket hides after step 1!) *(3h shared)*',
+      '• `trivia` (**8s**, 20,000+ non-repeating questions), `math` (**10s**, 6 styles), `unscramble` (**12s**, 160+ words) *(4h shared)*',
       '',
       '**Shady Side (`/shady`):**',
-      '• `crime`, `rob`, `heist` (1-4 player co-op Split or Snitch)',
-      '• `duel` (1v1 Mousetrap Roulette against another member)',
-      '• `roulette` (Red 2x, Black 2x, Green 0 pays 14x!), `blackjack`, `cups`, `safecrack`, `coinflip`, `dice`, `slots`, `mousetrap`',
+      '• `crime` (6h), `rob` (12h), `heist` (1-4p Split or Snitch, 12h), `duel` (1v1 Mousetrap bet, 5m cd)',
+      '• `blackjack`, `cups`, `safecrack` (45s timer) *(2h shared)*',
+      '• `roulette` (Red/Black 2x, Green 0 = 14x), `coinflip`, `dice`, `slots`, `mousetrap` *(2h shared)*',
     ].join('\n'),
     shop: [
-      '## Shop, Packs, and Cheese Stocks',
-      '• `/shop` has 4 shelves: **Gear**, **Bait and Packs**, **Silly**, and **Black Market** (prices scale up +22% on repeat buys and adjust with server CPI)',
-      '• **Burrow Crates** can upgrade tier-by-tier when you open them in `/inventory`',
-      '• **Lucky Scratch Packs** give you a 6-tile scratch card for rodents and cheese chips',
-      '• **Premium Roles** give permanent bonuses (+10% `/earn`, +15% squad expeditions, +15% `/shady`)',
-      '• `/market` lets you buy and sell 4 Cheese Stocks (**Crumb Coin, Aged Gouda, Lab Cheddar, Sewer Gold**). Prices shift every hour on the hour',
+      '## Shop, Interactive Crates & Cheese Stocks',
+      '• `/shop` has **Gear**, **Bait & Packs**, **Silly**, and **Alley (Black Market)** (prices adjust with server CPI & repeat buys)',
+      '• **Burrow Crates** open interactively in `/inventory` - tap to roll upgrades (**Wooden -> Bronze -> Silver -> Gold -> Golden Hamster**) for higher guaranteed rarity!',
+      '• **Golden Hamster Crates** start at Gold tier (Epic+ guaranteed)',
+      '• **Lucky Scratch Packs** give a 6-tile foil card for chips, rodents, and extra crates',
+      '• `/market` trades 4 hourly Cheese Stocks (**Crumb Coin, Aged Gouda, Lab Cheddar, Sewer Gold**)',
     ].join('\n'),
     zoo: [
-      '## Rodent Zoo, Squads, and Gifting',
-      '• `/zoo` shows every rodent you caught, your fastest/slowest reflex, and a button to sell duplicates while keeping 1 of every species',
-      '• `/squad auto` equips your 3 strongest rodents automatically',
-      '• `/squad expedition` sends your squad out every 4 hours for cheese chips and bonus crates',
-      '• `/squad battle member:@user` clashes your 3-rodent squad against someone else',
-      '• `/gift member:@user species:id` sends a duplicate rodent (when you own 2+) to a friend',
+      '## Rodent Zoo, Duplicate Power & Squads',
+      '• `/zoo` shows your caught rodents, reflex times, and a button to sell duplicates while keeping 1 of each',
+      '• **Duplicate Power Boost:** Keeping extra copies of a species boosts its **Squad Power by +5% per dupe** (up to **+30%**)! Sell dupes for quick chips, or keep them to build a stronger team',
+      '• `/squad auto` equips your 3 strongest rodents (or `/squad equip` for custom slots 1-3)',
+      '• `/squad expedition` sends your squad out every **4h** for chips scaled to Squad Power + crate drops',
+      '• `/squad battle member:@user` clashes squads every **2h** (+40 CC winner bonus)',
+      '• `/gift member:@user species:id` gifts a duplicate rodent (2+ owned) to a friend',
     ].join('\n'),
   };
 
@@ -2366,7 +2983,7 @@ async function playRouletteSpin(origin, uid, uname, user, bet, rawPick, emMap, i
     if (guess === 'green' || prevWins >= 3) achIds.push('roulette_prodigy');
   }
   if (newWallet === 0) achIds.push('zero_crumbs');
-  const prog = await grantProgress(uid, user, { achIds, passXp: won ? 65 : 20, passReason: won ? 'Won at the Roulette Table' : 'Spun the Roulette Wheel', statBump });
+  const prog = await grantProgress(uid, user, { achIds, passXp: won ? 65 : 20, passReason: won ? 'Won at the Roulette Table' : 'Spun the Roulette Wheel', statBump, questEvent: won ? 'casino_win' : null });
 
   const btns = [{
     type: 1,
@@ -2573,6 +3190,174 @@ async function handleInteraction(ix, origin) {
         return { type: 7, data: buildHelpPayload(uid, tab) };
       }
 
+
+      // 1B. BURROW RANKINGS TABS & CATALOGUE SHORTCUT
+      if (action === 'rk') {
+        const [, rTab, rUid] = parts;
+        return { type: 7, data: await buildRankingsPayload(origin, rTab, rUid && rUid !== '0' ? rUid : uid) };
+      }
+
+      if (action === 'rkcat') {
+        const [allSpecies, allOwned, catSettings] = await Promise.all([
+          getSpeciesAll(),
+          sb('user_rodents?select=species_id,count&limit=2000'),
+          getMeta('settings', {}, 15000),
+        ]);
+        const serverCounts = {};
+        for (const r of (allOwned || [])) {
+          const key = String(r.species_id || '').toLowerCase();
+          serverCounts[key] = (serverCounts[key] || 0) + Number(r.count || 0);
+        }
+        const liveWeights = resolveTierWeights(catSettings);
+        const totalWeight = Math.max(0.001, liveWeights.reduce((s, t) => s + t.weight, 0));
+        const byTierCount = {};
+        for (const s of (allSpecies || [])) byTierCount[s.tier] = (byTierCount[s.tier] || 0) + 1;
+        const ordered = [...(allSpecies || [])].sort((a, b) => TIER_ORDER.indexOf(b.tier) - TIER_ORDER.indexOf(a.tier) || a.sell_value - b.sell_value);
+        const lines = ordered.map((s) => {
+          const tm = liveWeights.find((t) => t.tier === s.tier) || liveWeights[0];
+          const odds = ((tm.weight / totalWeight) / Math.max(1, byTierCount[s.tier] || 1)) * 100;
+          const sid = String(s.id || '').toLowerCase();
+          const srv = serverCounts[sid] || 0;
+          const hideName = s.tier === 'secret' && srv === 0;
+          return `${tm.fb} **${hideName ? '???' : s.name}** (${odds.toFixed(2)}%, ${num(s.sell_value)} cc) - ${srv} in server`;
+        });
+        return reply(lines.join('\n'), { title: 'The Rodent Catalogue', ephemeral: true });
+      }
+
+      // 1C. /WRAPPED MULTI-PAGE NAVIGATION
+      if (action === 'wr') {
+        const [, ownerId, pgStr] = parts;
+        if (ownerId !== uid) return reply('run `/wrapped` to view your own recap.', { ephemeral: true });
+        return { type: 7, data: await buildWrappedPayload(origin, uid, uname, Number(pgStr || 0)) };
+      }
+
+      // 1D. /FAKE TROLL SPAWN CLICK -> REVEAL + SECRET `fake_out` BADGE
+      if (action === 'fk') {
+        const [, creatorId, spNameEnc] = parts;
+        const fakeSp = decodeURIComponent(spNameEnc || 'Glitch Hamster').slice(0, 32);
+        if (uid === creatorId) return reply('you planted this fake spawn yourself lol.', { ephemeral: true });
+        const victim = await getUser(uid, uname, dUser.avatar);
+        const prog = await grantProgress(uid, victim, { achIds: ['fake_out'], fresh: true });
+        return reply(
+          `Gotcha! That **${fakeSp}** was a fake spawn planted by <@${creatorId}>!`,
+          {
+            title: 'Fake Out!',
+            extras: makeAchPopupContainers(origin, uid, uname, prog.unlocked, prog.passInfo),
+            ephemeral: true,
+          }
+        );
+      }
+
+      // 1E. INTERACTIVE TAP-TO-UPGRADE CRATE (`crt:<gameId>`)
+      if (action === 'crt') {
+        const gameId = parts[1];
+        const rows = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&select=*`);
+        const g = rows && rows[0];
+        if (!g || g.status !== 'active') return reply('crate already opened.', { ephemeral: true });
+        if (g.user_id !== uid) return reply('not your crate.', { ephemeral: true });
+        const st = g.state || { stage: 0, hops: 0, charm: false };
+        const upChance = st.charm ? 0.54 : 0.42;
+
+        // Roll upgrade if below Golden Hamster (stage 4)
+        if (st.stage < 4 && Math.random() < upChance) {
+          st.stage += 1;
+          st.hops = Number(st.hops || 0) + 1;
+          await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st } });
+          const stageNames = ['Wooden', 'Bronze', 'Silver', 'Gold', 'Golden Hamster'];
+          return updateMsg(
+            `UPGRADED to **${stageNames[st.stage]}** (${st.hops} upgrade${st.hops > 1 ? 's' : ''})! Tap again to roll higher or burst it open!`,
+            {
+              image: animUrl(origin, { anim: 'crate', st: String(st.stage), done: '0', hops: String(st.hops) }),
+              components: [{ type: 1, components: [{ type: 2, style: 3, label: st.stage >= 4 ? 'Open Golden Hamster Crate!' : 'Tap to Upgrade / Open', custom_id: `crt:${gameId}` }] }],
+            }
+          );
+        }
+
+        // Lock and open crate!
+        const cLock = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&status=eq.active`, {
+          method: 'PATCH',
+          prefer: 'return=representation',
+          body: { state: st, status: 'done' },
+        });
+        if (!cLock || !cLock.length) return reply('crate already opened.', { ephemeral: true });
+
+        const [allSpecies, user, cfg] = await Promise.all([
+          getSpeciesAll(),
+          getUser(uid, uname),
+          getMeta('settings', {}, 30000),
+        ]);
+        const minTier = st.stage >= 4 ? 'mythic' : st.stage === 3 ? 'epic' : st.stage === 2 ? 'rare' : 'uncommon';
+
+        let resHeadline = '', detailMsg = '';
+        let unlocked = [], passInfo = null, completedQuests = [];
+        const statBump = { packs_opened: 1, pack_upgrades: Number(st.hops || 0) };
+
+        if (st.stage <= 1 && Math.random() < 0.25) {
+          const jackpot = rand(450, 900);
+          await saveUser(uid, { wallet: Number(user.wallet) + jackpot, ...addDailyEarnPatch(user, 'crates', jackpot) });
+          const pr = await grantProgress(uid, null, { achIds: ['crate_opener'], passXp: 90, passReason: 'Opened a Crate', statBump, questEvent: 'open_pack', fresh: true });
+          unlocked = pr.unlocked; passInfo = pr.passInfo; completedQuests = pr.completedQuests || [];
+          resHeadline = `JACKPOT +${num(jackpot)} CHEESE CHIPS!`;
+          detailMsg = `Crate burst open with **+${chips(jackpot)}**!`;
+        } else {
+          const rolled = rollTier(minTier, cfg).tier;
+          const pool = allSpecies.filter((s) => s.tier === rolled);
+          const chosen = pool.length ? pick(pool) : pick(allSpecies);
+          const res = await grantRodentToUser(uid, uname, chosen, {});
+          const pr = await grantProgress(uid, null, { achIds: ['crate_opener'], passXp: 90, passReason: 'Opened a Crate', statBump, questEvent: 'open_pack', fresh: true });
+          unlocked = [...(res.unlocked || []), ...(pr.unlocked || [])];
+          passInfo = pr.passInfo || res.passInfo;
+          completedQuests = pr.completedQuests || [];
+          resHeadline = `${chosen.tier.toUpperCase()} | ${chosen.name}`;
+          detailMsg = `Pulled **[${chosen.tier.toUpperCase()}] ${chosen.name}**${res.isNew ? ' **(NEW!)**' : ''} after **${st.hops || 0}** upgrade${st.hops === 1 ? '' : 's'}!`;
+        }
+
+        const qNote = completedQuests.length ? `\n✅ Rat Pass Quest Complete: **${completedQuests[0].label}** (+${completedQuests[0].xp} XP)` : '';
+        return updateMsg(`${detailMsg}${qNote}`, {
+          image: animUrl(origin, { anim: 'crate', st: String(st.stage), done: '1', hops: String(st.hops || 0), res: resHeadline }),
+          components: [],
+          extras: makeAchPopupContainers(origin, uid, uname, unlocked, passInfo),
+        });
+      }
+
+      // 1F. ANTI-CHEAT TIMED QUIZ ANSWER (`qza:<gameId>:<choiceIdx>`)
+      if (action === 'qza') {
+        const [, gameId, idxStr] = parts;
+        const pickIdx = Number(idxStr);
+        const rows = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&select=*`);
+        const g = rows && rows[0];
+        if (!g || g.status !== 'active') return reply('that quiz already ended.', { ephemeral: true });
+        if (g.user_id !== uid) return reply('not your quiz.', { ephemeral: true });
+
+        const st = g.state || {};
+        const qLock = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&status=eq.active`, {
+          method: 'PATCH',
+          prefer: 'return=representation',
+          body: { status: 'done' },
+        });
+        if (!qLock || !qLock.length) return reply('that quiz already ended.', { ephemeral: true });
+
+        if (st.expires_at && Date.now() > Number(st.expires_at)) {
+          return updateMsg(`time is up! the answer was **${st.answer}**.`, { components: [] });
+        }
+
+        const chosen = st.choices?.[pickIdx];
+        if (chosen !== st.answer) {
+          return updateMsg(`wrong answer! it was **${st.answer}**. back in **4h**.`, { components: [] });
+        }
+
+        const user = await getUser(uid, uname);
+        const pay = Math.round(Number(st.reward || 180) * (Number(user.karma) >= 5 ? 1.1 : 1.0) * (user.top_hat ? 1.08 : 1.0));
+        const newWallet = Number(user.wallet) + pay;
+        await saveUser(uid, { wallet: newWallet, karma: Number(user.karma) + 2, ...addDailyEarnPatch(user, 'earn', pay) });
+        const prog = await grantProgress(uid, user, { passXp: 65, passReason: `Beat ${st.kind} quiz`, statBump: { quiz_wins: 1 }, questEvent: 'solve_quiz', fresh: true });
+        const qNote = prog.completedQuests?.length ? `\n✅ Rat Pass Quest Complete: **${prog.completedQuests[0].label}** (+${prog.completedQuests[0].xp} XP)` : '';
+        return updateMsg(`nailed it! **+${chips(pay)}** | wallet: **${chips(newWallet)}**${qNote}`, {
+          components: stashBtn(uid),
+          extras: makeAchPopupContainers(origin, uid, uname, prog.unlocked, prog.passInfo),
+        });
+      }
+
       // 2. RODENT CATCH BUTTON (+ Cat-Bot-style Bonus Challenge Puzzle!)
       if (action === 'rc') {
         const [, spawnId, idxStr] = parts;
@@ -2591,9 +3376,15 @@ async function handleInteraction(ix, origin) {
         });
         if (!locked || !locked.length) return reply('too slow, someone grabbed it a split second earlier.', { ephemeral: true });
 
-        const [allSp, emMap] = await Promise.all([getSpeciesAll(), getAppEmojis()]);
+        const [allSp, emMap, catcherUser] = await Promise.all([getSpeciesAll(), getAppEmojis(), getUser(uid, uname, dUser.avatar)]);
         const species = allSp.find((s) => s.id === sp.species_id) || { id: sp.species_id, name: sp.species_name, tier: sp.tier, sell_value: 50, power: 15 };
-        const res = await grantRodentToUser(uid, uname, species, { catchMs: elapsedMs, imageUrl: sp.image_url });
+        const hasCharm = Number(catcherUser.stats?.lucky_charms || 0) > 0;
+        const doubleRoll = Math.random() < (hasCharm ? 0.14 : 0.08);
+        if (hasCharm && doubleRoll) {
+          const st2 = { ...(catcherUser.stats || {}), lucky_charms: Math.max(0, Number(catcherUser.stats.lucky_charms) - 1) };
+          await saveUser(uid, { stats: st2 });
+        }
+        const res = await grantRodentToUser(uid, uname, species, { catchMs: elapsedMs, imageUrl: sp.image_url, qty: doubleRoll ? 2 : 1 });
         const tierMeta = TIER_WEIGHTS.find((t) => t.tier === species.tier) || TIER_WEIGHTS[0];
 
         // Schedule next 12-15m spawn window starting right from this catch!
@@ -2603,7 +3394,7 @@ async function handleInteraction(ix, origin) {
         spawnCfg.next_spawn_at = new Date(Date.now() + rand(minM, maxM) * 60000).toISOString();
         setMeta('settings', spawnCfg).catch(() => {});
 
-        // Roll Bonus Challenge puzzle with 90-second timer (configurable % on staff page!)
+        // Roll Bonus Challenge puzzle with strict 20-second anti-cheat timer!
         const baseBonusPct = Math.max(0, Math.min(100, Number(spawnCfg.bonus_puzzle_pct ?? 12))) / 100;
         const tierBump = ['mythic', 'legendary', 'secret'].includes(species.tier) ? 2.0 : ['rare', 'epic'].includes(species.tier) ? 1.4 : 1.0;
         const bonusChance = Math.min(0.65, baseBonusPct * tierBump);
@@ -2611,7 +3402,7 @@ async function handleInteraction(ix, origin) {
         let bonusNote = '';
         if (Math.random() < bonusChance) {
           const bId = shortId();
-          const expMs = Date.now() + 90_000;
+          const expMs = Date.now() + 20_000;
           const puzzle = {
             ...makeBonusPuzzle(species.id, species.name, species.tier),
             expires_at: expMs,
@@ -2621,13 +3412,16 @@ async function handleInteraction(ix, origin) {
           await sb('economy_games', { method: 'POST', body: { id: bId, user_id: uid, kind: 'bonus', state: puzzle, status: 'active' } });
           comps.push({
             type: 1,
-            components: [{ type: 2, style: 3, label: 'Bonus (90s)', custom_id: `bc:${bId}` }],
+            components: [{ type: 2, style: 3, label: 'Bonus (20s)', custom_id: `bc:${bId}` }],
           });
           bonusNote = `\nBonus puzzle disappears <t:${Math.floor(expMs / 1000)}:R>`;
         }
 
+        const doubleNote = doubleRoll ? `\n**Lucky Double!** A second **${species.name}** sneaked out of the burrow with it!` : '';
+        const qNote = res.completedQuests?.length ? `\n✅ Rat Pass Quest Complete: **${res.completedQuests[0].label}** (+${res.completedQuests[0].xp} XP)` : '';
+
         return updateMsg(
-          `<@${uid}> caught **${species.name}** (${tierMeta.tag}) in **${fmtMs(elapsedMs)}**${res.isNew ? ' | **NEW SPECIES!**' : ''}\n+**${chips(res.bonus)}** catch bonus | total caught: **${res.totalCatches}**${res.scriptNotes?.length ? `\nSpecial: **${res.scriptNotes.join(' | ')}**` : ''}${bonusNote}`,
+          `<@${uid}> caught **${species.name}** (${tierMeta.tag}) in **${fmtMs(elapsedMs)}**${res.isNew ? ' | **NEW SPECIES!**' : ''}\n+**${chips(res.bonus)}** catch bonus | total caught: **${res.totalCatches}**${doubleNote}${qNote}${res.scriptNotes?.length ? `\nSpecial: **${res.scriptNotes.join(' | ')}**` : ''}${bonusNote}`,
           {
             title: `${emTxt(emMap, tierMeta.emojiKey, tierMeta.fb)} Caught: ${species.name}`,
             image: sp.image_url,
@@ -2668,7 +3462,8 @@ async function handleInteraction(ix, origin) {
 
         const pickIdx = Number(parts[2]);
         const chosen = st.choices[pickIdx];
-        await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { status: 'done' } });
+        const aLock = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&status=eq.active`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'done' } });
+        if (!aLock || !aLock.length) return reply('that bonus puzzle was already answered.', { ephemeral: true });
         if (st.channel_id && st.message_id) waitUntil(stripBonusButton(st.channel_id, st.message_id));
 
         if (chosen !== st.answer) {
@@ -2760,7 +3555,7 @@ async function handleInteraction(ix, origin) {
         const bag = freshUser.items && typeof freshUser.items === 'object' ? { ...freshUser.items } : {};
         if (addCrates > 0) bag.mystery_crate = Number(bag.mystery_crate || 0) + addCrates;
         await saveUser(uid, { wallet: Number(freshUser.wallet) + addChips, items: bag, ...addDailyEarnPatch(freshUser, 'crates', addChips) });
-        const prog = await grantProgress(uid, freshUser, { achIds: ['crate_opener'], passXp: 90, passReason: 'Scratched a Lucky Pack', statBump: { packs_opened: 1 }, fresh: true });
+        const prog = await grantProgress(uid, freshUser, { achIds: ['crate_opener'], passXp: 90, passReason: 'Scratched a Lucky Pack', statBump: { packs_opened: 1 }, questEvent: 'open_pack', fresh: true });
 
         const summary = [
           addChips > 0 ? `+${chips(addChips)}` : '',
@@ -2897,7 +3692,8 @@ async function handleInteraction(ix, origin) {
         if (itemKey === 'cheese_lure' || itemKey === 'rodent_rain') {
           const settings = await getMeta('settings', { catch_channel_id: '' });
           const targetCh = settings.catch_channel_id || ENV_CATCH_CHANNEL || ix.channel_id;
-          await saveUser(uid, { items: bag });
+          const nextSt = { ...(user.stats || {}), rains_started: Number(user.stats?.rains_started || 0) + 1 };
+          await saveUser(uid, { items: bag, stats: nextSt });
           const count = itemKey === 'rodent_rain' ? 3 : 1;
           for (let i = 0; i < count; i++) await spawnWildRodent(origin, targetCh).catch(() => {});
           return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, `dropped ${count} wild rodent${count > 1 ? 's' : ''} in <#${targetCh}>!`) };
@@ -2916,27 +3712,22 @@ async function handleInteraction(ix, origin) {
         }
 
         if (itemKey === 'mystery_crate' || itemKey === 'golden_crate') {
-          await saveUser(uid, { items: bag });
-          const allSpecies = await getSpeciesAll();
-          // Cat-Bot-style upgrading pack chain!
-          const chain = ['Wooden', 'Bronze', 'Silver', 'Gold', 'Golden Hamster'];
-          let stage = itemKey === 'golden_crate' ? 3 : 0;
-          const hops = [chain[stage]];
-          while (stage < 4 && Math.random() < 0.42) { stage++; hops.push(chain[stage]); }
-          const minTier = stage >= 4 ? 'mythic' : stage === 3 ? 'epic' : stage === 2 ? 'rare' : 'uncommon';
+          const hasCharm = Number(user.stats?.lucky_charms || 0) > 0;
+          const nextStats = { ...(user.stats || {}) };
+          if (hasCharm) nextStats.lucky_charms = Math.max(0, Number(nextStats.lucky_charms) - 1);
+          await saveUser(uid, { items: bag, stats: nextStats });
 
-          if (stage <= 1 && Math.random() < 0.25) {
-            const jackpot = rand(700, 1300);
-            await saveUser(uid, { wallet: Number(user.wallet) + jackpot, ...addDailyEarnPatch(user, 'crates', jackpot) });
-            await grantProgress(uid, null, { achIds: ['crate_opener'], passXp: 90, passReason: 'Opened a Crate', statBump: { packs_opened: 1 }, fresh: true });
-            return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, `Crate chain (${hops.join(' -> ')}) -> jackpot +${chips(jackpot)}!`) };
-          }
-          const rolled = rollTier(minTier, await getMeta('settings', {}, 30000)).tier;
-          const pool = allSpecies.filter((s) => s.tier === rolled);
-          const chosen = pool.length ? pick(pool) : pick(allSpecies);
-          const res = await grantRodentToUser(uid, uname, chosen, {});
-          await grantProgress(uid, null, { achIds: ['crate_opener'], passXp: 90, passReason: 'Opened a Crate', statBump: { packs_opened: 1 }, fresh: true });
-          return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, `Crate chain (${hops.join(' -> ')}) -> pulled [${chosen.tier.toUpperCase()}] ${chosen.name}${res.isNew ? ' (NEW!)' : ''}!`) };
+          const gameId = shortId();
+          const startStage = itemKey === 'golden_crate' ? 3 : 0;
+          const state = { stage: startStage, hops: 0, charm: hasCharm };
+          await sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'crate', state, status: 'active' } });
+          return reply(
+            `${hasCharm ? '(Lucky Charm active - higher upgrade odds!) ' : ''}Tap below to roll crate upgrades or burst it open!`,
+            {
+              image: animUrl(origin, { anim: 'crate', st: String(startStage), done: '0', hops: '0' }),
+              components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Tap to Upgrade / Open', custom_id: `crt:${gameId}` }] }],
+            }
+          );
         }
 
         if (itemKey === 'espresso_shot') {
@@ -3154,7 +3945,7 @@ async function handleInteraction(ix, origin) {
         });
       }
 
-      // 15. CHEESE KITCHEN
+      // 15. CHEESE KITCHEN (MEMORY + 15S SPEED RUSH)
       if (action === 'kit') {
         const [, gameId, choice] = parts;
         const rows = await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}&select=*`);
@@ -3162,12 +3953,16 @@ async function handleInteraction(ix, origin) {
         if (!g || g.status !== 'active') return reply('order served.', { ephemeral: true });
         if (g.user_id !== uid) return reply('not your ticket.', { ephemeral: true });
         const st = g.state;
+        if (st.expires_at && Date.now() > Number(st.expires_at)) {
+          await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { status: 'done' } });
+          return updateMsg(`time is up! the ticket was **${st.order.join(' + ')}**.`, { components: [] });
+        }
         st.picked.push(choice);
         if (st.picked.length < 3) {
           await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { state: st } });
           const next = KITCHEN_STEPS[st.picked.length];
-          return updateMsg(`${next.prompt}:`, {
-            image: animUrl(origin, { anim: 'kitchen', ord: st.order.join(','), pk: st.picked.join(',') }),
+          return updateMsg(`${next.prompt} (ticket hidden! finishes <t:${Math.floor(Number(st.expires_at || (Date.now() + 10000)) / 1000)}:R>):`, {
+            image: animUrl(origin, { anim: 'kitchen', ord: st.order.join(','), pk: st.picked.join(','), hide: '1' }),
             components: [{ type: 1, components: next.opts.map((o) => ({ type: 2, style: 2, label: o, custom_id: `kit:${gameId}:${o}` })) }],
           });
         }
@@ -3258,6 +4053,13 @@ async function handleInteraction(ix, origin) {
         if (!g || g.status !== 'active') return reply('lock closed.', { ephemeral: true });
         if (g.user_id !== uid) return reply('not your safe.', { ephemeral: true });
         const st = g.state;
+        if (st.expires_at && Date.now() > Number(st.expires_at)) {
+          await sb(`economy_games?id=eq.${encodeURIComponent(gameId)}`, { method: 'PATCH', body: { status: 'done' } });
+          return updateMsg(`time is up! safe locked itself. code was **${st.code.join('-')}**.`, {
+            image: animUrl(origin, { anim: 'safe', cur: st.code.join(','), left: '0', ex: '0', nr: '0', st: 'lose' }),
+            components: [],
+          });
+        }
         if (action === 'sfc') st.cur = [];
         else { const d = Number(parts[2]); if (!st.cur.includes(d) && st.cur.length < 3) st.cur.push(d); }
         if (st.cur.length === 3) {
@@ -3713,6 +4515,81 @@ async function handleInteraction(ix, origin) {
       if (settings.maintenance && !isAdminMember(ix)) return reply('economy paused for maintenance.', { ephemeral: true });
       const disabledGames = Array.isArray(settings.disabled_games) ? settings.disabled_games : [];
 
+      if (cmd === 'rankings') {
+        const targetId = opts.member || uid;
+        return { type: 4, data: await buildRankingsPayload(origin, opts.tab || 'chips', targetId) };
+      }
+
+      if (cmd === 'wrapped') {
+        return { type: 4, data: await buildWrappedPayload(origin, uid, uname, 0) };
+      }
+
+      if (cmd === 'fake') {
+        const lastFake = Number(user.stats?.cd_fake_ts || 0);
+        if (!user.bypass_cooldowns && Date.now() - lastFake < 600_000) {
+          return reply(`wait **${fmtWait(600_000 - (Date.now() - lastFake))}** before dropping another fake spawn.`, { ephemeral: true });
+        }
+        const allSp = await getSpeciesAll();
+        const q = (opts.species || '').trim().toLowerCase();
+        let sp = q ? (allSp || []).find((s) => s.id.toLowerCase() === q || s.name.toLowerCase().includes(q)) : null;
+        if (!sp) {
+          const juicy = (allSp || []).filter((s) => ['rare', 'epic', 'mythic', 'legendary', 'secret'].includes(s.tier));
+          sp = pick(juicy.length ? juicy : (allSp || [{ id: 'glitch_hamster', name: 'Glitch Hamster', tier: 'secret', sell_value: 5000 }]));
+        }
+        const tierMeta = TIER_WEIGHTS.find((t) => t.tier === sp.tier) || TIER_WEIGHTS[0];
+        const nextSt = { ...(user.stats || {}), cd_fake_ts: Date.now() };
+        await saveUser(uid, { stats: nextSt });
+
+        const imgUrl = animUrl(origin, { anim: 'rodent', name: sp.name, tier: sp.tier, cap: 'definitely 100% real trust me' });
+        const encName = encodeURIComponent(sp.name).slice(0, 40);
+        const btns = ['Grab!', 'Catch!', 'Snatch!'].map((lbl, i) => ({
+          type: 2,
+          style: 2,
+          label: lbl,
+          custom_id: `fk:${uid}:${encName}:${i}`,
+        }));
+        return reply(
+          `**${tierMeta.tag}** | totally real spawn, definitely not a troll\nworth **${chips(sp.sell_value || 500)}** | hit grab to catch ratio!`,
+          {
+            title: `${emTxt(emMap, tierMeta.emojiKey, tierMeta.fb)} A wild ${sp.name} hasn't appeared!`,
+            image: imgUrl,
+            components: [{ type: 1, components: btns }],
+          }
+        );
+      }
+
+      if (cmd === 'luck') {
+        const act = opts.action === 'jinx' ? 'jinx' : 'cheer';
+        const targetId = opts.member;
+        if (!targetId || targetId === uid || ix.data.resolved?.users?.[targetId]?.bot) {
+          return reply('pick another real member (you cannot target yourself or a bot).', { ephemeral: true });
+        }
+        const lastLuck = Number(user.stats?.cd_luck_ts || 0);
+        if (!user.bypass_cooldowns && Date.now() - lastLuck < 4 * 3600e3) {
+          return reply(`wait **${fmtWait(4 * 3600e3 - (Date.now() - lastLuck))}** before using \`/luck\` again.`, { ephemeral: true });
+        }
+        const resolved = ix.data.resolved?.users?.[targetId];
+        const tUser = await getUser(targetId, resolved?.global_name || resolved?.username || 'member');
+        const mySt = { ...(user.stats || {}), cd_luck_ts: Date.now() };
+        if (act === 'cheer') {
+          mySt.cheers_sent = Number(mySt.cheers_sent || 0) + 1;
+          const tSt = { ...(tUser.stats || {}), lucky_charms: Math.min(5, Number(tUser.stats?.lucky_charms || 0) + 1) };
+          await Promise.all([saveUser(uid, { stats: mySt }), saveUser(targetId, { stats: tSt })]);
+          return reply(
+            `<@${uid}> cheered <@${targetId}>! They gained **+1 Lucky Charm** (${tSt.lucky_charms}/5) - boosts their next crate upgrade and Lucky Double catch chance!`,
+            { title: 'Burrow Cheer!' }
+          );
+        } else {
+          await saveUser(uid, { stats: mySt });
+          const roasts = [
+            `<@${uid}> playfully jinxed <@${targetId}> with a soggy cheese cracker. Watch your next roulette spin!`,
+            `<@${uid}> hid a squeaky toy under <@${targetId}>'s floorboards.`,
+            `<@${uid}> swapped <@${targetId}>'s aged cheddar for mild store-brand slices.`,
+          ];
+          return reply(pick(roasts), { title: 'Burrow Jinx!' });
+        }
+      }
+
       if (cmd === 'chips') {
         const view = opts.view || 'wallet';
         const targetId = opts.member || uid;
@@ -3758,6 +4635,7 @@ async function handleInteraction(ix, origin) {
         await getUser(targetId, tName);
         if (tRows && tRows[0]) await sb(`user_rodents?user_id=eq.${encodeURIComponent(targetId)}&species_id=eq.${encodeURIComponent(sid)}`, { method: 'PATCH', body: { count: Number(tRows[0].count) + 1 } });
         else await sb('user_rodents', { method: 'POST', body: { user_id: targetId, species_id: sid, count: 1 } });
+        await saveUser(uid, { stats: { ...(user.stats || {}), gifts_sent: Number(user.stats?.gifts_sent || 0) + 1 } });
         return reply(`<@${uid}> gifted a **${species.name}** (${species.tier.toUpperCase()}) to <@${targetId}>.`);
       }
 
@@ -3963,36 +4841,85 @@ async function handleInteraction(ix, origin) {
         if (['dig', 'haggle', 'kitchen'].includes(game)) {
           const wait = cdLeft(user, 'cd_fun');
           if (wait > 0) return reply(`next bright mini-game in **${fmtWait(wait)}**.`, { ephemeral: true });
+          const busy = await ensureNoActiveGame(uid);
+          if (busy) return reply(busy, { ephemeral: true });
+
+          // Stamp cooldown ON START so players cannot open 5 tabs or reroll!
+          await saveUser(uid, { cd_fun: new Date().toISOString() });
           const gameId = shortId();
           if (game === 'dig') {
-            const state = { rocks: [0, 1, 2, 3, 4, 5, 6, 7, 8].sort(() => Math.random() - 0.5).slice(0, 2), opened: [] };
+            const state = { rocks: [0, 1, 2, 3, 4, 5, 6, 7, 8].sort(() => Math.random() - 0.5).slice(0, 2), opened: [], expires_at: Date.now() + 90_000 };
             await sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'dig', state, status: 'active' } });
             return reply('pick a plot below:', { image: animUrl(origin, { anim: 'dig', o: '', done: '0', pot: '0' }), components: digComponents(gameId, state, false) });
           }
           if (game === 'haggle') {
-            const startOffer = rand(120, 165), state = { offer: startOffer, patience: 3, round: 1 };
+            const startOffer = rand(120, 165), state = { offer: startOffer, patience: 3, round: 1, expires_at: Date.now() + 90_000 };
             await sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'haggle', state, status: 'active' } });
             return reply('make your move:', {
               image: animUrl(origin, { anim: 'haggle', o: String(startOffer), p: '3', r: '1', st: 'play' }),
               components: [{ type: 1, components: [{ type: 2, style: 3, label: `Accept (${startOffer})`, custom_id: `hag:${gameId}:take` }, { type: 2, style: 1, label: 'Pitch Quality', custom_id: `hag:${gameId}:pitch` }, { type: 2, style: 4, label: 'Push Higher', custom_id: `hag:${gameId}:push` }] }],
             });
           }
-          const order = KITCHEN_STEPS.map((s) => pick(s.opts)), state = { order, picked: [] };
+          // Memory + 15s Speed Rush Cheese Kitchen!
+          const order = KITCHEN_STEPS.map((s) => pick(s.opts));
+          const expMs = Date.now() + 15_000;
+          const state = { order, picked: [], expires_at: expMs };
           await sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'kitchen', state, status: 'active' } });
-          return reply(`${KITCHEN_STEPS[0].prompt}:`, {
-            image: animUrl(origin, { anim: 'kitchen', ord: order.join(','), pk: '' }),
+          return reply(`${KITCHEN_STEPS[0].prompt} (memorize the ticket - it hides after step 1! ends <t:${Math.floor(expMs / 1000)}:R>):`, {
+            image: animUrl(origin, { anim: 'kitchen', ord: order.join(','), pk: '', hide: '0' }),
             components: [{ type: 1, components: KITCHEN_STEPS[0].opts.map((o) => ({ type: 2, style: 2, label: o, custom_id: `kit:${gameId}:${o}` })) }],
           });
         }
 
+        // ANTI-CHEAT SPEED QUIZZES (Trivia 8s / Math 10s / Unscramble 12s) - Non-copyable image card + cooldown on start + non-repeating history!
         const wait = cdLeft(user, 'cd_skill');
-        if (wait > 0) return reply(`next puzzle in **${fmtWait(wait)}**.`, { ephemeral: true });
-        let prompt, answer, wrongs, reward;
-        if (game === 'unscramble') { const p = pick(UNSCRAMBLE); prompt = `unscramble: **\`${p.jumbled}\`**`; answer = p.word; wrongs = p.wrong; reward = Math.round(240 * payMult); }
-        else if (game === 'math') { const a = rand(12, 48), b = rand(7, 29), c = rand(2, 5), ans = a + b * c; prompt = `solve: **\`${a} + ${b} x ${c}\`**`; answer = String(ans); wrongs = [String(ans + rand(2, 9)), String(ans - rand(2, 9)), String((a + b) * c)]; reward = Math.round(220 * payMult); }
-        else { const t = pick(TRIVIA); prompt = t.q; answer = t.a; wrongs = t.wrong; reward = Math.round(280 * payMult); }
-        const choices = [{ label: answer, ok: 1 }, ...wrongs.map((w) => ({ label: w, ok: 0 }))].sort(() => Math.random() - 0.5);
-        return reply(`${prompt} (**+${chips(reward)}**)`, { components: [{ type: 1, components: choices.map((c, idx) => ({ type: 2, style: 2, label: c.label, custom_id: `sk:${uid}:${c.ok}:${reward}:${idx}` })) }] });
+        if (wait > 0) return reply(`next speed quiz in **${fmtWait(wait)}**.`, { ephemeral: true });
+        const busy = await ensureNoActiveGame(uid);
+        if (busy) return reply(busy, { ephemeral: true });
+
+        const uStats = user.stats && typeof user.stats === 'object' ? { ...user.stats } : {};
+        let quizKind = 'TRIVIA', qText = '', qSub = '', answer = '', choices = [], sec = 8, reward = Math.round(240 * payMult);
+
+        if (game === 'unscramble') {
+          quizKind = 'UNSCRAMBLE';
+          sec = 12;
+          reward = Math.round(210 * payMult);
+          const uq = generateUnscrambleQuiz(uStats.seen_words || []);
+          qText = uq.q; qSub = uq.sub; answer = uq.answer; choices = uq.choices;
+          uStats.seen_words = uq.nextSeen;
+        } else if (game === 'math') {
+          quizKind = 'QUICK MATH';
+          sec = 10;
+          reward = Math.round(190 * payMult);
+          const mq = generateMathQuiz();
+          qText = mq.q; qSub = mq.sub; answer = mq.answer; choices = mq.choices;
+        } else {
+          quizKind = 'TRIVIA';
+          sec = 8;
+          reward = Math.round(240 * payMult);
+          const tq = await fetchLiveTrivia(uStats.seen_trivia || []);
+          qText = tq.q; qSub = tq.sub; answer = tq.answer; choices = tq.choices;
+          uStats.seen_trivia = [...(uStats.seen_trivia || []), tq.id].slice(-200);
+        }
+
+        // Stamp cd_skill ON START + save seen history + create timed game row!
+        const gameId = shortId();
+        const expMs = Date.now() + sec * 1000 + 1500; // +1.5s Discord image render grace
+        await Promise.all([
+          saveUser(uid, { cd_skill: new Date().toISOString(), stats: uStats }),
+          sb('economy_games', {
+            method: 'POST',
+            body: { id: gameId, user_id: uid, kind: 'quiz', state: { kind: quizKind, answer, choices, reward, expires_at: expMs }, status: 'active' },
+          }),
+        ]);
+
+        return reply(`Timer ends <t:${Math.floor(expMs / 1000)}:R> - tap the answer fast!`, {
+          image: animUrl(origin, { anim: 'quiz', k: quizKind, q: qText, sub: qSub, sec: String(sec), rew: String(reward) }),
+          components: [{
+            type: 1,
+            components: choices.map((label, idx) => ({ type: 2, style: 2, label: String(label).slice(0, 75), custom_id: `qza:${gameId}:${idx}` })),
+          }],
+        });
       }
 
       // ===== DARK / SHADY GAMES (/shady: includes Roulette & 1v1 Mousetrap Duel!) =====
@@ -4008,6 +4935,10 @@ async function handleInteraction(ix, origin) {
         }
 
         if (game === 'duel') {
+          const lastDuel = Number(user.stats?.cd_duel_ts || 0);
+          if (!user.bypass_cooldowns && Date.now() - lastDuel < 300_000) {
+            return reply(`wait **${fmtWait(300_000 - (Date.now() - lastDuel))}** before starting another duel.`, { ephemeral: true });
+          }
           const targetId = opts.target, bet = Math.max(50, opts.bet || 100);
           if (!targetId || targetId === uid || ix.data.resolved?.users?.[targetId]?.bot) return reply('pick a real `target` to duel.', { ephemeral: true });
           if (wallet < bet) return reply(`only have **${chips(wallet)}**.`, { ephemeral: true });
@@ -4015,7 +4946,7 @@ async function handleInteraction(ix, origin) {
           const target = await getUser(targetId, targetName);
           if (Number(target.wallet) < bet) return reply(`<@${targetId}> only has **${chips(target.wallet)}**.`, { ephemeral: true });
           const duelId = shortId();
-          await sb('economy_duels', { method: 'POST', body: { id: duelId, p1_id: uid, p1_name: uname, p2_id: targetId, p2_name: targetName, bet, trap_idx: rand(0, 5), opened: [], turn_id: targetId, status: 'pending' } });
+          await Promise.all([saveUser(uid, { stats: { ...(user.stats || {}), cd_duel_ts: Date.now() } }), sb('economy_duels', { method: 'POST', body: { id: duelId, p1_id: uid, p1_name: uname, p2_id: targetId, p2_name: targetName, bet, trap_idx: rand(0, 5), opened: [], turn_id: targetId, status: 'pending' } })]);
           return reply(`<@${targetId}>, <@${uid}> challenged you to 1v1 Mousetrap Roulette for **${chips(bet)}** each (pot **${chips(bet * 2)}**).`, {
             title: '1v1 Mousetrap Duel',
             components: [{ type: 1, components: [{ type: 2, style: 3, label: `Accept (${num(bet)})`, custom_id: `dacc:${duelId}` }, { type: 2, style: 2, label: 'Dodge', custom_id: `ddec:${duelId}` }] }],
@@ -4110,11 +5041,18 @@ async function handleInteraction(ix, origin) {
         if (['blackjack', 'cups', 'safecrack'].includes(game)) {
           const wait = cdLeft(user, 'cd_dark');
           if (wait > 0) return reply(`next back-alley game in **${fmtWait(wait)}**.`, { ephemeral: true });
+          const busy = await ensureNoActiveGame(uid);
+          if (busy) return reply(busy, { ephemeral: true });
+
           const gameId = shortId();
           if (game === 'safecrack') {
-            const state = { code: [1, 2, 3, 4].sort(() => Math.random() - 0.5).slice(0, 3), cur: [], tries: [] };
-            await sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'safecrack', state, status: 'active' } });
-            return reply('enter 3 unique digits:', { image: animUrl(origin, { anim: 'safe', cur: '', left: '4', ex: '0', nr: '0', st: 'play' }), components: safeComponents(gameId, state, false) });
+            const expMs = Date.now() + 45_000;
+            const state = { code: [1, 2, 3, 4].sort(() => Math.random() - 0.5).slice(0, 3), cur: [], tries: [], expires_at: expMs };
+            await Promise.all([
+              saveUser(uid, { cd_dark: new Date().toISOString() }),
+              sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'safecrack', state, status: 'active' } }),
+            ]);
+            return reply(`enter 3 unique digits (locks <t:${Math.floor(expMs / 1000)}:R>):`, { image: animUrl(origin, { anim: 'safe', cur: '', left: '4', ex: '0', nr: '0', st: 'play' }), components: safeComponents(gameId, state, false) });
           }
           const bet = Math.min(1000, opts.bet || 100);
           if (wallet < bet) return reply(`only have **${chips(wallet)}**.`, { ephemeral: true });
@@ -4122,7 +5060,7 @@ async function handleInteraction(ix, origin) {
             const startIdx = rand(0, 2), pairs = [[0, 1], [1, 2], [0, 2]], moves = [pick(pairs), pick(pairs), pick(pairs)];
             let pos = startIdx;
             for (const [a, b] of moves) { if (pos === a) pos = b; else if (pos === b) pos = a; }
-            await Promise.all([saveUser(uid, { wallet: wallet - bet }), sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'cups', state: { bet, startIdx, endIdx: pos }, status: 'active' } })]);
+            await Promise.all([saveUser(uid, { wallet: wallet - bet, cd_dark: new Date().toISOString() }), sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'cups', state: { bet, startIdx, endIdx: pos, expires_at: Date.now() + 90_000 }, status: 'active' } })]);
             return reply(`bet: **${chips(bet)}** (2.5x). track the chip:`, {
               image: animUrl(origin, { anim: 'cups', st: 'shuffle', s: String(startIdx), m: moves.map(([a, b]) => `${a}${b}`).join(',') }),
               components: [{ type: 1, components: [0, 1, 2].map((i) => ({ type: 2, style: 2, label: `Cup ${i + 1}`, custom_id: `cup:${gameId}:${i}` })) }],
@@ -4134,7 +5072,7 @@ async function handleInteraction(ix, origin) {
             await saveUser(uid, { wallet: newWallet + payout, karma: karma - 1, cd_dark: new Date().toISOString() });
             return reply(`natural 21! **+${chips(payout - bet)}** | wallet: **${chips(newWallet + payout)}**`, { image: animUrl(origin, { anim: 'bj', p: player.join(','), d: dealer.join(','), pv: '21', dv: String(handValue(dealer)), st: 'bj', b: String(bet) }), components: stashBtn(uid) });
           }
-          await Promise.all([saveUser(uid, { wallet: newWallet }), sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'bj', state: { deck, player, dealer, bet }, status: 'active' } })]);
+          await Promise.all([saveUser(uid, { wallet: newWallet, cd_dark: new Date().toISOString() }), sb('economy_games', { method: 'POST', body: { id: gameId, user_id: uid, kind: 'bj', state: { deck, player, dealer, bet, expires_at: Date.now() + 90_000 }, status: 'active' } })]);
           return reply(`bet: **${chips(bet)}** | hand: **${pVal}**`, {
             image: animUrl(origin, { anim: 'bj', p: player.join(','), d: `${dealer[0]},??`, pv: String(pVal), dv: `${handValue([dealer[0]])}+?`, st: 'play', b: String(bet) }),
             components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Hit', custom_id: `bj:${gameId}:hit` }, { type: 2, style: 2, label: 'Stand', custom_id: `bj:${gameId}:stand` }, { type: 2, style: 1, label: 'Double', custom_id: `bj:${gameId}:dbl`, disabled: newWallet < bet }] }],
@@ -4180,7 +5118,7 @@ async function handleInteraction(ix, origin) {
 
         const newWallet = wallet - bet + payout;
         await saveUser(uid, { wallet: newWallet, karma: karma - 1, cd_casino: new Date().toISOString(), ...(hasLoaded ? { loaded_dice: Number(user.loaded_dice) - 1 } : {}), ...(payout > bet ? addDailyEarnPatch(user, 'shady', payout - bet) : {}) });
-        const prog = await grantProgress(uid, user, { achIds: newWallet === 0 ? ['gambler', 'zero_crumbs'] : ['gambler'], passXp: won ? 55 : 15, passReason: `Played ${game}`, statBump: { casino_plays: 1 } });
+        const prog = await grantProgress(uid, user, { achIds: newWallet === 0 ? ['gambler', 'zero_crumbs'] : ['gambler'], passXp: won ? 55 : 15, passReason: `Played ${game}`, statBump: { casino_plays: 1 }, questEvent: won ? 'casino_win' : null });
         return reply(`${hasLoaded ? '(loaded dice) ' : ''}wallet: **${chips(newWallet)}**`, {
           image: imgUrl,
           components: won ? stashBtn(uid) : [],
@@ -4268,7 +5206,7 @@ export async function POST(request) {
 
     waitUntil(work.then((res) => deliverDeferred(ix, res)).catch(() => {}));
     if (ix.type === 3) return Response.json({ type: 6 });
-    const deferEph = ['admin', 'spawn', 'submit'].includes(ix.data?.name);
+    const deferEph = ['admin', 'spawn', 'submit', 'wrapped'].includes(ix.data?.name);
     return Response.json(deferEph ? { type: 5, data: { flags: 64 } } : { type: 5 });
   }
 
