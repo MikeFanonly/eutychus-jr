@@ -11,7 +11,7 @@ const ENV_CATCH_CHANNEL = process.env.CATCH_CHANNEL_ID || '';
 const PEXELS_API_KEY = (process.env.PEXELS_API_KEY || '').trim();
 const PIXABAY_API_KEY = (process.env.PIXABAY_API_KEY || '').trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
-const GEMINI_VISION_MODEL = (process.env.GEMINI_VISION_MODEL || 'gemini-3.5-flash-lite').trim();
+const GEMINI_VISION_MODEL = (process.env.GEMINI_VISION_MODEL || 'gemini-helium').trim();
 const REDDIT_CLIENT_ID = (process.env.REDDIT_CLIENT_ID || '').trim();
 const REDDIT_CLIENT_SECRET = (process.env.REDDIT_CLIENT_SECRET || '').trim();
 const SB_URL = process.env.SUPABASE_URL;
@@ -92,14 +92,22 @@ const COOLDOWNS = {
 };
 
 const TIER_WEIGHTS = [
-  { tier: 'common', weight: 46, tag: 'COMMON', emojiKey: 'mf_common', fb: '🐭' },
-  { tier: 'uncommon', weight: 26, tag: 'UNCOMMON', emojiKey: 'mf_uncommon', fb: '🐀' },
-  { tier: 'rare', weight: 15, tag: 'RARE', emojiKey: 'mf_rare', fb: '🐹' },
-  { tier: 'epic', weight: 7.0, tag: 'EPIC', emojiKey: 'mf_epic', fb: '🐿️' },
-  { tier: 'mythic', weight: 3.3, tag: 'MYTHIC', emojiKey: 'mf_mythic', fb: '✨' },
-  { tier: 'legendary', weight: 2.1, tag: 'LEGENDARY', emojiKey: 'mf_legend', fb: '👑' },
-  { tier: 'secret', weight: 0.6, tag: 'SECRET', emojiKey: 'mf_secret', fb: '❓' },
+  { tier: 'common', weight: 64.0, tag: 'COMMON', emojiKey: 'mf_common', fb: '🐭' },
+  { tier: 'uncommon', weight: 24.0, tag: 'UNCOMMON', emojiKey: 'mf_uncommon', fb: '🐀' },
+  { tier: 'rare', weight: 7.5, tag: 'RARE', emojiKey: 'mf_rare', fb: '🐹' },
+  { tier: 'epic', weight: 2.8, tag: 'EPIC', emojiKey: 'mf_epic', fb: '🐿️' },
+  { tier: 'mythic', weight: 1.0, tag: 'MYTHIC', emojiKey: 'mf_mythic', fb: '✨' },
+  { tier: 'legendary', weight: 0.5, tag: 'LEGENDARY', emojiKey: 'mf_legend', fb: '👑' },
+  { tier: 'secret', weight: 0.2, tag: 'SECRET', emojiKey: 'mf_secret', fb: '❓' },
 ];
+
+function resolveTierWeights(settings) {
+  const custom = settings && settings.tier_weights && typeof settings.tier_weights === 'object' ? settings.tier_weights : null;
+  return TIER_WEIGHTS.map((t) => {
+    const raw = custom && custom[t.tier] !== undefined ? Number(custom[t.tier]) : t.weight;
+    return { ...t, weight: Number.isFinite(raw) && raw >= 0 ? raw : t.weight };
+  });
+}
 
 const TIER_ORDER = ['secret', 'legendary', 'mythic', 'epic', 'rare', 'uncommon', 'common'];
 
@@ -176,7 +184,7 @@ const KITCHEN_STEPS = [
 ];
 
 const DIG_REWARDS = [0, 70, 150, 240, 350, 480, 640, 850];
-const BAD_WIKI_RE = /dead|trap|snake|surgery|anatomy|feces|poop|sex|pinky|skull|skeleton|diagram|plague|fetus|nude|hairless|specimen|museum|drawing|cartoon|silhouette|crotte|constrict|map|range|distribution|person|woman|man|girl|boy|child|people|holding|held|hand|hands|finger|palm|shoulder|selfie|owner|portrait|logo|icon|flag|coat_of_arms|stamp|coin|painting|engraving|illustration|sketch|statue|plush|toy|taxidermy|dissect|mummy|cage_bar/i;
+const BAD_WIKI_RE = /dead|death|roadkill|corpse|carcass|killed|trap|snake|surgery|anatomy|feces|faeces|poop|droppings|scat|dung|urine|dirty|filth|sex|pinky|skull|skeleton|diagram|plague|fetus|nude|hairless|specimen|museum|drawing|cartoon|silhouette|crotte|constrict|map|range|distribution|person|woman|man|girl|boy|child|people|holding|held|hand|hands|finger|palm|shoulder|selfie|owner|portrait|logo|icon|flag|coat_of_arms|stamp|coin|painting|engraving|illustration|sketch|statue|plush|toy|taxidermy|dissect|mummy|cage/i;
 
 // ===== 17 SLASH COMMANDS =====
 const COMMANDS = [
@@ -1201,8 +1209,9 @@ function pickFreshUrl(urls, recentUrls = []) {
 async function fetchInatCandidates(taxonName, recentUrls = []) {
   if (!taxonName) return [];
   try {
-    const page = rand(1, 4);
-    const url = `https://api.inaturalist.org/v1/observations?taxon_name=${encodeURIComponent(taxonName)}&photos=true&quality_grade=research&order_by=votes&per_page=24&page=${page}`;
+    const page = rand(1, 3);
+    // term_id=17 & term_value_id=18 enforces ALIVE-ONLY observations on iNaturalist (excludes dead/roadkill!)
+    const url = `https://api.inaturalist.org/v1/observations?taxon_name=${encodeURIComponent(taxonName)}&photos=true&quality_grade=research&term_id=17&term_value_id=18&order_by=votes&per_page=28&page=${page}`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'EutychusJrDiscordBot/4.0 (https://mikefanonly.github.io/mikes-fanclub/)' },
       signal: AbortSignal.timeout(3200),
@@ -1344,79 +1353,107 @@ async function fetchWikiCandidates(query, category, recentUrls = []) {
   }
 }
 
-// 5. Gemini Vision Filter & Photo-First Species Matcher (gemini-3.5-flash-lite!)
-async function pickBestPhotoWithVision(candidateUrls, allowedSpecies, lockedSpecies = null) {
-  if (!GEMINI_API_KEY || !candidateUrls.length) return null;
-  const sample = candidateUrls.slice(0, 3);
-  try {
-    const fetched = await Promise.all(sample.map(async (u, idx) => {
-      try {
-        const r = await fetch(u, {
-          headers: { 'User-Agent': 'EutychusJrDiscordBot/4.0' },
-          signal: AbortSignal.timeout(2600),
-        });
-        if (!r.ok) return null;
-        const ct = (r.headers.get('content-type') || 'image/jpeg').split(';')[0];
-        if (!ct.startsWith('image/')) return null;
-        const buf = Buffer.from(await r.arrayBuffer());
-        if (buf.length < 4000 || buf.length > 2_500_000) return null;
-        return { idx, url: u, mime: ct, b64: buf.toString('base64') };
-      } catch {
-        return null;
-      }
-    }));
-
-    const valid = fetched.filter(Boolean);
-    if (!valid.length) return null;
-
-    const speciesMenu = (lockedSpecies ? [lockedSpecies] : allowedSpecies)
-      .map((s) => `${s.id} (${s.name}: ${s.caption || s.tier})`)
-      .join('; ');
-
-    const prompt = lockedSpecies
-      ? `You are filtering rodent photos for a Discord catch game. Target species: ${lockedSpecies.id} (${lockedSpecies.name}). Look at the ${valid.length} candidate photos (indexed 0 to ${valid.length - 1}). Reject any photo that shows an empty cage, mostly human hands/faces, dead animals, cartoons/drawings, or a tiny/blurry animal. Pick the single best clear photo of the rodent matching "${lockedSpecies.name}". Return ONLY JSON: {"best_index": 0, "species_id": "${lockedSpecies.id}", "ok": true} (set "ok": false if all candidates are bad).`
-      : `You are matching real rodent photos for a Discord catch game. Look at the ${valid.length} candidate photos (indexed 0 to ${valid.length - 1}). Reject any photo showing an empty cage, mostly human hands/faces, dead animals, cartoons, or a tiny/blurry subject. Pick the single best clear photo and choose the ONE species_id from this list that genuinely fits what the rodent looks like or is doing: [${speciesMenu}]. Return ONLY JSON: {"best_index": 0, "species_id": "<exact id from list>", "ok": true} (set "ok": false if all photos are bad).`;
-
-    const parts = [{ text: prompt }];
-    for (const item of valid) {
-      parts.push({ text: `Photo ${item.idx}:` });
-      parts.push({ inline_data: { mime_type: item.mime, data: item.b64 } });
+// 5. Strict Cute & Clean Gemini Vision Filter (gemini-helium default + minimal thinking -> flash-lite fallback)
+async function callGeminiVisionBatch(sampleUrls, allowedSpecies, lockedSpecies = null, customModel = null) {
+  if (!GEMINI_API_KEY || !sampleUrls.length) return { error: 'no GEMINI_API_KEY configured' };
+  const fetched = await Promise.all(sampleUrls.slice(0, 5).map(async (u, idx) => {
+    try {
+      const r = await fetch(u, {
+        headers: { 'User-Agent': 'EutychusJrDiscordBot/4.0' },
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!r.ok) return null;
+      const ct = (r.headers.get('content-type') || 'image/jpeg').split(';')[0];
+      if (!ct.startsWith('image/')) return null;
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length < 4000 || buf.length > 3_000_000) return null;
+      return { idx, url: u, mime: ct, b64: buf.toString('base64') };
+    } catch {
+      return null;
     }
+  }));
 
-    const modelsToTry = [GEMINI_VISION_MODEL, 'gemini-3.1-flash-lite'].filter((v, i, a) => v && a.indexOf(v) === i);
-    for (const model of modelsToTry) {
+  const valid = fetched.filter(Boolean);
+  if (!valid.length) return { error: 'could not download candidate photos' };
+
+  const speciesMenu = (lockedSpecies ? [lockedSpecies] : allowedSpecies)
+    .map((s) => `${s.id} (${s.name}: ${s.caption || s.tier})`)
+    .join('; ');
+
+  const strictRules = [
+    'STRICT DISQUALIFICATION RULES (reject immediately if ANY apply):',
+    '1. Dead, injured, sick, lying limp on ground, roadkill, trapped, or distressed animal.',
+    '2. ANY poop, feces, droppings, pellets, urine stains, dirty/soiled bedding, trash, mud, or filthy surroundings.',
+    '3. Heavy wire cage bars across the animal, cluttered dirty room, or empty cage where the rodent is tiny.',
+    '4. Human hands/fingers gripping or holding the rodent prominently.',
+    '5. Blurry, dark, low-resolution, cartoon, drawing, plush toy, or wrong animal type.',
+    'REQUIREMENTS: The rodent MUST look clearly ALIVE, healthy, clean, cute/charming, well-framed, and genuinely match the species name/vibe (for example, a "Sleepy" species must look sleepy/cozy/curled up, NOT awake on concrete; a "Cardboard" species should be near a box/cozy indoor spot, etc.). Score cuteness+cleanliness from 1 to 10; reject if best score < 7.',
+  ].join('\n');
+
+  const prompt = lockedSpecies
+    ? `You are a strict photo curator for a cute rodent Discord game. Target species: ${lockedSpecies.id} (${lockedSpecies.name} - ${lockedSpecies.caption || ''}).\n${strictRules}\nInspect the ${valid.length} photos (indexed 0 to ${valid.length - 1}). Return ONLY JSON: {"ok": true|false, "best_index": 0, "species_id": "${lockedSpecies.id}", "score": 1-10, "reason": "short 5-word reason"}`
+    : `You are a strict photo curator for a cute rodent Discord game.\n${strictRules}\nInspect the ${valid.length} photos (indexed 0 to ${valid.length - 1}). Pick the SINGLE cutest, cleanest photo (score >= 7) AND pick the ONE species_id from this list that genuinely matches what is in the photo: [${speciesMenu}]. If NO photo is clean, cute, alive, and poop-free, set "ok": false. Return ONLY JSON: {"ok": true|false, "best_index": 0, "species_id": "<exact id>", "score": 1-10, "reason": "short 5-word reason"}`;
+
+  const parts = [{ text: prompt }];
+  for (const item of valid) {
+    parts.push({ text: `Photo ${item.idx}:` });
+    parts.push({ inline_data: { mime_type: item.mime, data: item.b64 } });
+  }
+
+  const preferred = (customModel || GEMINI_VISION_MODEL || 'gemini-helium').trim();
+  const modelsToTry = [preferred, 'gemini-helium', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite']
+    .filter((v, i, a) => v && a.indexOf(v) === i);
+
+  let lastErr = 'no response';
+  for (const model of modelsToTry) {
+    try {
+      const genCfg = { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 160 };
+      if (model === 'gemini-helium' || model.includes('flash-lite')) {
+        genCfg.thinkingConfig = { thinkingLevel: 'minimal' };
+      }
       const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 120 },
-        }),
-        signal: AbortSignal.timeout(4500),
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: genCfg }),
+        signal: AbortSignal.timeout(7000),
       });
-      if (!gRes.ok) continue;
+      if (!gRes.ok) {
+        const errTxt = await gRes.text().catch(() => '');
+        lastErr = `${model} HTTP ${gRes.status}: ${errTxt.slice(0, 120)}`;
+        continue;
+      }
       const gj = await gRes.json();
-      const rawTxt = gj?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      const parsed = JSON.parse(rawTxt);
-      if (parsed && parsed.ok === false) return { rejectedAll: true };
-      const chosenItem = valid.find((v) => v.idx === Number(parsed?.best_index)) || valid[0];
-      const matchedSp = lockedSpecies || allowedSpecies.find((s) => s.id === String(parsed?.species_id || '').trim());
+      const rawTxt = gj?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+      const cleanJson = rawTxt.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+      const parsed = JSON.parse(cleanJson);
+      const score = Number(parsed?.score ?? 8);
+      if (!parsed || parsed.ok === false || score < 7) {
+        return { rejectedAll: true, model, score, reason: String(parsed?.reason || 'failed cleanliness/cute check') };
+      }
+      const chosenItem = valid.find((v) => v.idx === Number(parsed.best_index)) || valid[0];
+      const matchedSp = lockedSpecies || allowedSpecies.find((s) => s.id === String(parsed.species_id || '').trim());
       return {
+        ok: true,
+        model,
+        score,
+        reason: String(parsed.reason || 'clean & cute'),
         url: chosenItem.url,
         species: matchedSp || allowedSpecies[0],
       };
+    } catch (e) {
+      lastErr = `${model}: ${String(e?.message || e).slice(0, 100)}`;
     }
-    return null;
-  } catch {
-    return null;
   }
+  return { error: lastErr };
 }
 
-function rollTier(minTier = null) {
+function rollTier(minTier = null, settings = null) {
+  const weights = resolveTierWeights(settings);
   const allowed = minTier
-    ? TIER_WEIGHTS.filter((t) => TIER_ORDER.indexOf(t.tier) <= TIER_ORDER.indexOf(minTier))
-    : TIER_WEIGHTS;
+    ? weights.filter((t) => TIER_ORDER.indexOf(t.tier) <= TIER_ORDER.indexOf(minTier))
+    : weights;
   const total = allowed.reduce((s, t) => s + t.weight, 0);
+  if (total <= 0) return allowed[0] || TIER_WEIGHTS[0];
   let r = Math.random() * total;
   for (const t of allowed) {
     r -= t.weight;
@@ -1425,16 +1462,16 @@ function rollTier(minTier = null) {
   return allowed[0];
 }
 
-async function resolveRodentSpawn(origin, speciesAll, recentUrls, { forceTier = null, forceSpeciesId = null } = {}) {
+async function resolveRodentSpawn(origin, speciesAll, recentUrls, settings, { forceTier = null, forceSpeciesId = null } = {}) {
   const lockedSpecies = forceSpeciesId ? speciesAll.find((s) => s.id === forceSpeciesId) : null;
   const targetTier = lockedSpecies
     ? lockedSpecies.tier
-    : (forceTier && TIER_WEIGHTS.some((t) => t.tier === forceTier) ? forceTier : rollTier().tier);
+    : (forceTier && TIER_WEIGHTS.some((t) => t.tier === forceTier) ? forceTier : rollTier(null, settings).tier);
 
   const tierPool = speciesAll.filter((s) => s.tier === targetTier);
   let chosen = lockedSpecies || (tierPool.length ? pick(tierPool) : pick(speciesAll));
 
-  // 1. Check Custom / Community Approved URL Pool FIRST (100% accurate, zero latency!)
+  // 1. Check Custom / Community Approved URL Pool FIRST (100% curated & clean!)
   const customPool = String(chosen.image_url || '')
     .split(/\r?\n/)
     .map((s) => s.trim())
@@ -1444,7 +1481,7 @@ async function resolveRodentSpawn(origin, speciesAll, recentUrls, { forceTier = 
     if (pickedCustom) return { species: chosen, displayUrl: pickedCustom, rawUrl: pickedCustom };
   }
 
-  // 2. Gather candidate real rodent photos (Reddit OAuth -> Pexels/Pixabay -> iNaturalist -> Wikimedia)
+  // 2. Gather candidate real rodent photos (Stock/Reddit first because cleaner, then Alive-only iNaturalist, then Wikimedia)
   const sid = String(chosen.id || '').toLowerCase();
   const rawWikiField = String(chosen.wiki_category || '').trim();
   const isWikiCat = /^Category:/i.test(rawWikiField);
@@ -1454,42 +1491,53 @@ async function resolveRodentSpawn(origin, speciesAll, recentUrls, { forceTier = 
   const taxon = SPECIES_INAT_TAXON[sid] || null;
   const subDef = SPECIES_SUBREDDIT[sid] || null;
 
-  const [redditUrls, stockUrls, inatUrls] = await Promise.all([
+  const [redditUrls, stockUrls, inatUrls, wikiUrls] = await Promise.all([
     fetchRedditCandidates(subDef, recentUrls),
     fetchStockCandidates(query, recentUrls),
     fetchInatCandidates(taxon, recentUrls),
+    fetchWikiCandidates(query, isWikiCat ? rawWikiField : null, recentUrls),
   ]);
 
-  let candidates = filterFreshUrls([...redditUrls, ...stockUrls, ...inatUrls], recentUrls);
-  if (candidates.length < 3) {
-    const wikiUrls = await fetchWikiCandidates(query, isWikiCat ? rawWikiField : null, recentUrls);
-    candidates = filterFreshUrls([...candidates, ...wikiUrls], recentUrls);
-  }
-  if (!candidates.length && isWikiCat) {
-    candidates = await fetchWikiCandidates(null, rawWikiField, recentUrls);
-  }
+  let candidates = filterFreshUrls([...stockUrls, ...redditUrls, ...inatUrls, ...wikiUrls], recentUrls);
 
-  // 3. Run Gemini Vision Filter + Photo-First Species Match (if GEMINI_API_KEY is set!)
-  let rawPhoto = candidates[0] || null;
+  // 3. Strict Gemini Vision QA Filter (2 passes max so we NEVER post a dead/poop/dirty photo!)
+  let rawPhoto = null;
   if (GEMINI_API_KEY && candidates.length) {
-    // Allow vision to match across all species in this tier (or locked species if forced)
     const allowedForMatch = lockedSpecies ? [lockedSpecies] : (tierPool.length ? tierPool : [chosen]);
-    const verdict = await pickBestPhotoWithVision(candidates, allowedForMatch, lockedSpecies);
-    if (verdict && verdict.url) {
+    const customModel = settings?.vision_model || null;
+
+    // Pass 1: inspect first 5 candidates
+    let verdict = await callGeminiVisionBatch(candidates.slice(0, 5), allowedForMatch, lockedSpecies, customModel);
+
+    // Pass 2: if all 5 were dirty/dead/cages, scan next 5 candidates!
+    if (verdict?.rejectedAll && candidates.length > 5) {
+      verdict = await callGeminiVisionBatch(candidates.slice(5, 10), allowedForMatch, lockedSpecies, customModel);
+    }
+
+    // Save live diagnostic status into settings so staff.html shows real AI status!
+    const diag = verdict?.ok
+      ? `OK via ${verdict.model} (score ${verdict.score}/10: ${verdict.reason})`
+      : verdict?.rejectedAll
+        ? `Rejected dirty/bad batch via ${verdict.model} (${verdict.reason})`
+        : `Error: ${verdict?.error || 'unknown'}`;
+    setMeta('vision_diag', { text: diag, at: new Date().toISOString() }).catch(() => {});
+
+    if (verdict?.ok && verdict.url) {
       rawPhoto = verdict.url;
       if (!lockedSpecies && verdict.species) chosen = verdict.species;
-    } else if (verdict && verdict.rejectedAll && candidates.length > 3) {
-      rawPhoto = candidates[3];
     }
+    // Note: if vision explicitly rejected ALL batches as dead/dirty, rawPhoto stays null so we use the clean vector card instead of posting a gross/dead pic!
+  } else if (!GEMINI_API_KEY && candidates.length) {
+    rawPhoto = candidates[0];
   }
 
-  // 4. Fallback vector card if all external fetches failed
+  // 4. Clean fallback vector card if all candidates were rejected or failed
   if (!rawPhoto) {
     const fb = animUrl(origin, { anim: 'rodent', name: chosen.name, tier: chosen.tier, cap: chosen.caption || '' });
     return { species: chosen, displayUrl: fb, rawUrl: fb };
   }
 
-  // 5. Apply clean border + color/glitch grade ONLY for special FX species (no floating hats/crowns!)
+  // 5. Apply clean border + color/glitch grade ONLY for special FX species
   const fx = SPECIES_FX[String(chosen.id || '').toLowerCase()];
   if (fx) {
     const fxUrl = animUrl(origin, {
@@ -1514,7 +1562,7 @@ async function spawnWildRodent(origin, channelId, { forceTier = null, forceSpeci
   if (!speciesAll || !speciesAll.length) throw new Error('no rodent_species in db');
 
   const recentImgs = Array.isArray(settings.recent_imgs) ? settings.recent_imgs : [];
-  const { species: chosen, displayUrl: imgUrl, rawUrl } = await resolveRodentSpawn(origin, speciesAll, recentImgs, { forceTier, forceSpeciesId });
+  const { species: chosen, displayUrl: imgUrl, rawUrl } = await resolveRodentSpawn(origin, speciesAll, recentImgs, settings, { forceTier, forceSpeciesId });
   const tierMeta = TIER_WEIGHTS.find((t) => t.tier === chosen.tier) || TIER_WEIGHTS[0];
   const spawnId = shortId();
   const realIdx = rand(0, 2);
@@ -1675,7 +1723,10 @@ async function grantRodentToUser(uid, uname, species, { catchMs = null, imageUrl
     });
   }
 
-  const bonus = Math.max(20, Math.floor(Number(species.sell_value || 40) * 0.4)) * qty;
+  const cfg = await getMeta('settings', { catch_bonus_pct: 12 }, 30000);
+  const bonusPct = Math.max(0, Math.min(50, Number(cfg.catch_bonus_pct ?? 12))) / 100;
+  const perCatch = bonusPct <= 0 ? 0 : Math.min(350, Math.max(8, Math.floor(Number(species.sell_value || 40) * bonusPct)));
+  const bonus = perCatch * qty;
   const totalCatches = Number(user.total_catches || 0) + qty;
   const fastest = catchMs !== null ? (user.fastest_catch_ms ? Math.min(Number(user.fastest_catch_ms), catchMs) : catchMs) : user.fastest_catch_ms;
   const slowest = catchMs !== null ? (user.slowest_catch_ms ? Math.max(Number(user.slowest_catch_ms), catchMs) : catchMs) : user.slowest_catch_ms;
@@ -2392,6 +2443,25 @@ export async function GET(request) {
     }
   }
 
+  if (searchParams.has('visiontest')) {
+    if (!SETUP_SECRET || (searchParams.get('visiontest') || '').trim() !== SETUP_SECRET) {
+      return Response.json({ ok: false, error: 'unauthorized' }, { status: 401, headers: NO_CACHE });
+    }
+    if (!GEMINI_API_KEY) {
+      return Response.json({ ok: false, error: 'GEMINI_API_KEY is NOT set in Vercel Environment Variables yet!' }, { status: 400, headers: NO_CACHE });
+    }
+    try {
+      const settings = await getMeta('settings', {});
+      const model = (searchParams.get('model') || settings.vision_model || GEMINI_VISION_MODEL || 'gemini-helium').trim();
+      const testUrls = await fetchInatCandidates('Mesocricetus auratus', []);
+      if (!testUrls.length) return Response.json({ ok: false, error: 'iNaturalist returned no sample photos' }, { status: 500, headers: NO_CACHE });
+      const res = await callGeminiVisionBatch(testUrls.slice(0, 3), [{ id: 'golden_hamster', name: 'Golden Hamster', caption: 'cute golden hamster' }], null, model);
+      return Response.json({ ok: Boolean(res?.ok || res?.rejectedAll), result: res }, { headers: NO_CACHE });
+    } catch (e) {
+      return Response.json({ ok: false, error: e.message }, { status: 500, headers: NO_CACHE });
+    }
+  }
+
   if (searchParams.has('register')) {
     if (!SETUP_SECRET || (searchParams.get('register') || '').trim() !== SETUP_SECRET) {
       return Response.json({ ok: false, error: 'wrong register secret' }, { status: 401, headers: NO_CACHE });
@@ -2462,8 +2532,10 @@ async function handleInteraction(ix, origin) {
         spawnCfg.next_spawn_at = new Date(Date.now() + rand(minM, maxM) * 60000).toISOString();
         setMeta('settings', spawnCfg).catch(() => {});
 
-        // Roll Bonus Challenge puzzle with 90-second timer!
-        const bonusChance = ['mythic', 'legendary', 'secret'].includes(species.tier) ? 0.85 : ['rare', 'epic'].includes(species.tier) ? 0.65 : 0.45;
+        // Roll Bonus Challenge puzzle with 90-second timer (configurable % on staff page!)
+        const baseBonusPct = Math.max(0, Math.min(100, Number(spawnCfg.bonus_puzzle_pct ?? 12))) / 100;
+        const tierBump = ['mythic', 'legendary', 'secret'].includes(species.tier) ? 2.0 : ['rare', 'epic'].includes(species.tier) ? 1.4 : 1.0;
+        const bonusChance = Math.min(0.65, baseBonusPct * tierBump);
         const comps = [];
         let bonusNote = '';
         if (Math.random() < bonusChance) {
@@ -2533,13 +2605,13 @@ async function handleInteraction(ix, origin) {
 
         const [allSp, user] = await Promise.all([getSpeciesAll(), getUser(uid, uname, dUser.avatar)]);
         const species = allSp.find((s) => s.id === st.speciesId) || { id: st.speciesId, name: st.speciesName, tier: st.tier, sell_value: 50, power: 15 };
-        const extraQty = Math.random() < 0.35 ? 2 : 1;
+        const extraQty = Math.random() < 0.18 ? 2 : 1;
         await grantRodentToUser(uid, uname, species, { qty: extraQty });
 
-        const gotCrate = Math.random() < 0.4;
+        const gotCrate = Math.random() < 0.18;
         const bag = user.items && typeof user.items === 'object' ? { ...user.items } : {};
         if (gotCrate) bag.mystery_crate = Number(bag.mystery_crate || 0) + 1;
-        const bonusChips = 150;
+        const bonusChips = 45;
         await saveUser(uid, { wallet: Number(user.wallet) + bonusChips, items: bag, ...addDailyEarnPatch(user, 'catch', bonusChips) });
         const prog = await grantProgress(uid, null, { achIds: ['bonus_brain'], passXp: 180, passReason: 'Solved a Catch Bonus Puzzle', statBump: { bonus_wins: 1 }, fresh: true });
 
@@ -2600,7 +2672,7 @@ async function handleInteraction(ix, origin) {
           if (pr.startsWith('+')) addChips += Number(pr.replace(/[^0-9]/g, '')) || 200;
           else if (pr.includes('CRATE')) addCrates += 1;
           else if (pr.includes('RAT')) {
-            const tier = rollTier('uncommon').tier;
+            const tier = rollTier('uncommon', await getMeta('settings', {}, 30000)).tier;
             const pool = allSpecies.filter((s) => s.tier === tier);
             const sp = pool.length ? pick(pool) : pick(allSpecies);
             await grantRodentToUser(uid, uname, sp, {});
@@ -2782,7 +2854,7 @@ async function handleInteraction(ix, origin) {
             await grantProgress(uid, null, { achIds: ['crate_opener'], passXp: 90, passReason: 'Opened a Crate', statBump: { packs_opened: 1 }, fresh: true });
             return { type: 7, data: await renderHubPayload(origin, uid, uid, 'items', 0, `Crate chain (${hops.join(' -> ')}) -> jackpot +${chips(jackpot)}!`) };
           }
-          const rolled = rollTier(minTier).tier;
+          const rolled = rollTier(minTier, await getMeta('settings', {}, 30000)).tier;
           const pool = allSpecies.filter((s) => s.tier === rolled);
           const chosen = pool.length ? pick(pool) : pick(allSpecies);
           const res = await grantRodentToUser(uid, uname, chosen, {});
@@ -3354,9 +3426,10 @@ async function handleInteraction(ix, origin) {
       }
 
       if (cmd === 'catalogue') {
-        const [allSpecies, allOwned] = await Promise.all([
+        const [allSpecies, allOwned, catSettings] = await Promise.all([
           getSpeciesAll(),
           sb('user_rodents?select=species_id,count&limit=2000'),
+          getMeta('settings', {}, 15000),
         ]);
         const serverCounts = {};
         for (const r of (allOwned || [])) {
@@ -3374,13 +3447,14 @@ async function handleInteraction(ix, origin) {
           shadow_rat: '🌑', royal_dormouse: '💤', capy_lord: '🛁', rat_king: '💎', glitch_hamster: '👾',
         };
 
-        const totalWeight = TIER_WEIGHTS.reduce((s, t) => s + t.weight, 0);
+        const liveWeights = resolveTierWeights(catSettings);
+        const totalWeight = Math.max(0.001, liveWeights.reduce((s, t) => s + t.weight, 0));
         const byTierCount = {};
         for (const s of (allSpecies || [])) byTierCount[s.tier] = (byTierCount[s.tier] || 0) + 1;
 
         const ordered = [...(allSpecies || [])].sort((a, b) => TIER_ORDER.indexOf(b.tier) - TIER_ORDER.indexOf(a.tier) || a.sell_value - b.sell_value);
         const lines = ordered.map((s) => {
-          const tm = TIER_WEIGHTS.find((t) => t.tier === s.tier) || TIER_WEIGHTS[0];
+          const tm = liveWeights.find((t) => t.tier === s.tier) || liveWeights[0];
           const odds = ((tm.weight / totalWeight) / Math.max(1, byTierCount[s.tier] || 1)) * 100;
           const sid = String(s.id || '').toLowerCase();
           const srv = serverCounts[sid] || 0;
@@ -3743,7 +3817,8 @@ async function handleInteraction(ix, origin) {
         const hasMagnet = Boolean(user.magnet_until && new Date(user.magnet_until).getTime() > Date.now());
         const pMult = computePassState(user.pass_xp).passiveMult;
         const fat = fatigueInfo(user);
-        const mult = (karma >= 5 ? 1.1 : 1.0) * perks.earnBonus * (hasMagnet ? 1.15 : 1.0) * pMult * fat.mult;
+        const payMult = Math.max(0.2, Math.min(2.0, Number(settings.payout_mult ?? 0.75)));
+        const mult = (karma >= 5 ? 1.1 : 1.0) * perks.earnBonus * (hasMagnet ? 1.15 : 1.0) * pMult * fat.mult * payMult;
 
         if (game === 'burrow') {
           const burrow = BURROWS[Math.min(BURROWS.length - 1, Number(user.burrow_level || 0))];
@@ -3822,7 +3897,8 @@ async function handleInteraction(ix, origin) {
       if (cmd === 'shady') {
         const game = opts.game;
         if (disabledGames.includes(game)) return reply(`\`${game}\` is disabled.`, { ephemeral: true });
-        const outlawMult = (karma <= -5 ? 1.15 : 1.0) * perks.shadyBonus;
+        const payMult = Math.max(0.2, Math.min(2.0, Number(settings.payout_mult ?? 0.75)));
+        const outlawMult = (karma <= -5 ? 1.15 : 1.0) * perks.shadyBonus * payMult;
 
         if (game === 'roulette') {
           const bet = Math.min(1000, opts.bet || 100);
