@@ -1,4 +1,4 @@
-// Staff Control Panel API for Eutychus Jr. v13
+// Staff Control Panel API for Eutychus Jr. v14 (Audited)
 // Discord OAuth2 + live role verification, CORS for mikes-fanclub GitHub Pages, and emoji sync.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -301,7 +301,7 @@ export async function GET(request) {
       sb('economy_users?select=user_id,username,wallet,vault,vault_cap,karma,bounty,burrow_level,total_catches,fastest_catch_ms,frozen,frozen_reason,bypass_cooldowns,pass_level,daily_earn_log,updated_at&order=wallet.desc&limit=100'),
       sb('mod_cases?select=*&order=created_at.desc&limit=40'),
       getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {}, catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null }),
-      getMeta('crown', { holder_id: null, holder_name: null, price: 2000, steals: 0 }),
+      getMeta('crown', { holder_id: null, holder_name: null, price: 8000, steals: 0 }),
       sb('shop_items?select=*&order=category.asc,sort_order.asc,price.asc'),
       sb('rodent_species?select=*&order=power.desc'),
       sb('rodent_spawns?select=*&order=spawned_at.desc&limit=20'),
@@ -377,9 +377,10 @@ export async function POST(request) {
     // MOD + ADMIN
     if (action === 'freeze' || action === 'unfreeze') {
       if (!uid) return jsonRes(request, { ok: false, error: 'missing userId' }, 400);
-      await sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, {
-        method: 'PATCH',
-        body: { frozen: action === 'freeze', frozen_reason: action === 'freeze' ? reason : null, updated_at: new Date().toISOString() },
+      await sb('economy_users', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates',
+        body: { user_id: uid, username: body.targetName || 'member', frozen: action === 'freeze', frozen_reason: action === 'freeze' ? reason : null, updated_at: new Date().toISOString() },
       });
       await logMod({ guild_id: guildId, target_id: uid, target_name: body.targetName || uid, actor_id: actorId, actor_name: actorName, actor_role: role, action, reason });
       return jsonRes(request, { ok: true, msg: `${action === 'freeze' ? 'Froze' : 'Unfroze'} ${uid}` });
