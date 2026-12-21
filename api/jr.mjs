@@ -1,108 +1,3 @@
-if (cmd === 'squad') {
-        const act = opts.action;
-        const [ownedRows, allSpecies] = await Promise.all([sb(`user_rodents?user_id=eq.${encodeURIComponent(uid)}&select=*`), getSpeciesAll()]);
-        const spMap = Object.fromEntries((allSpecies || []).map((s) => [s.id, s]));
-        const countMap = Object.fromEntries((ownedRows || []).map((r) => [r.species_id, Number(r.count || 1)]));
-        const ownedIds = new Set(Object.keys(countMap));
-        let squad = Array.isArray(user.squad) ? [...user.squad].filter((id) => ownedIds.has(id)).slice(0, 3) : [];
-
-        if (act === 'auto') {
-          squad = [...ownedIds]
-            .map((id) => ({ id, pwr: calcRodentPower(spMap[id], countMap[id]) }))
-            .filter((x) => spMap[x.id])
-            .sort((a, b) => b.pwr - a.pwr)
-            .slice(0, 3)
-            .map((x) => x.id);
-          await saveUser(uid, { squad });
-        } else if (act === 'equip') {
-          const slot = (opts.slot || 1) - 1, sid = (opts.species || '').trim().toLowerCase();
-          if (!ownedIds.has(sid)) return reply('you dont own that species (check IDs in `/zoo`).', { ephemeral: true });
-          squad = squad.filter((x) => x !== sid); squad[slot] = sid; squad = squad.filter(Boolean).slice(0, 3);
-          await saveUser(uid, { squad });
-        }
-
-        const totalPwr = squad.reduce((s, id) => s + calcRodentPower(spMap[id], countMap[id] || 1), 0);
-        const squadLines = squad.length
-          ? squad.map((id, i) => {
-              const cnt = countMap[id] || 1;
-              const boostPct = Math.min(30, Math.max(0, cnt - 1) * 5);
-              return `${i + 1}. **${spMap[id]?.name || id}** [${(spMap[id]?.tier || '').toUpperCase()}] | pwr **${calcRodentPower(spMap[id], cnt)}**${boostPct > 0 ? ` *(+${boostPct}% dupe boost)*` : ''}`;
-            }).join('\n')
-          : 'empty. catch rodents first, then run `/squad auto`.';
-
-        if (act === 'view' || act === 'auto' || act === 'equip') {
-          const sqParams = { anim: 'squadview', n: uname, pwr: String(totalPwr) };
-          squad.forEach((id, i) => {
-            const sp = spMap[id];
-            if (sp) sqParams[`s${i}`] = `${sp.name}|${sp.tier}|${calcRodentPower(sp, countMap[id] || 1)}`;
-          });
-          return reply(
-            squad.length
-              ? `${squadLines}\n\nKeep duplicates in \`/zoo\` for up to **+30% Squad Power** (+5% per extra copy)!`
-              : 'Empty squad. Catch rodents first, then run `/squad auto`.',
-            { image: animUrl(origin, sqParams) }
-          );
-        }
-        if (!squad.length) return reply('equip a squad first with `/squad auto`.', { ephemeral: true });
-
-        if (act === 'expedition') {
-          const wait = cdLeft(user, 'cd_expedition');
-          if (wait > 0) return reply(`squad resting, ready in **${fmtWait(wait)}**.`, { ephemeral: true });
-          const payMult = Math.max(0.2, Math.min(2.0, Number(settings.payout_mult ?? 0.75)));
-          const pay = Math.round((75 + totalPwr * (1.0 + Math.random() * 0.55)) * perks.squadBonus * payMult);
-          const gotCrate = Math.random() < (perks.squadBonus > 1 ? 0.32 : 0.24);
-          const bag = user.items && typeof user.items === 'object' ? { ...user.items } : {};
-          if (gotCrate) bag.mystery_crate = Number(bag.mystery_crate || 0) + 1;
-          await saveUser(uid, { wallet: Number(user.wallet) + pay, items: bag, cd_expedition: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
-          const prog = await grantProgress(uid, user, { passXp: 65, passReason: 'Completed Squad Expedition', questEvent: 'expedition', fresh: true });
-          const qNote = prog.completedQuests?.length ? `\n✅ Rat Pass Quest Complete: **${prog.completedQuests[0].label}** (+${prog.completedQuests[0].xp} XP)` : '';
-          return reply(
-            `${squadLines}\n\nreturned with **+${chips(pay)}**${gotCrate ? ' + **1 Burrow Crate** (open in `/inventory`)!' : '.'}${qNote}\nwallet: **${chips(Number(user.wallet) + pay)}**`,
-            { image: animUrl(origin, { anim: 'squad', m: 'exp', r1: String(totalPwr), pay: String(pay) }), components: stashBtn(uid), extras: makeAchPopupContainers(origin, uid, uname, prog.unlocked, prog.passInfo) }
-          );
-        }
-
-        if (act === 'battle') {
-          const oppId = opts.member;
-          if (!oppId || oppId === uid) return reply('pick another member to battle.', { ephemeral: true });
-          const lastBat = Number(user.stats?.cd_battle_ts || 0);
-          if (!user.bypass_cooldowns && Date.now() - lastBat < 2 * 3600e3) {
-            return reply(`squad catching its breath - next battle in **${fmtWait(2 * 3600e3 - (Date.now() - lastBat))}**.`, { ephemeral: true });
-          }
-          const [opp, oppOwned] = await Promise.all([
-            getUser(oppId, ix.data.resolved?.users?.[oppId]?.global_name || ix.data.resolved?.users?.[oppId]?.username),
-            sb(`user_rodents?user_id=eq.${encodeURIComponent(oppId)}&select=species_id,count`),
-          ]);
-          const oppCounts = Object.fromEntries((oppOwned || []).map((r) => [r.species_id, Number(r.count || 1)]));
-          const oppOwnedSet = new Set(Object.keys(oppCounts));
-          let oppSquad = Array.isArray(opp.squad) ? opp.squad.filter((id) => oppOwnedSet.has(id)).slice(0, 3) : [];
-          if (!oppSquad.length) {
-            oppSquad = [...oppOwnedSet]
-              .map((id) => ({ id, pwr: calcRodentPower(spMap[id], oppCounts[id]) }))
-              .filter((x) => spMap[x.id])
-              .sort((a, b) => b.pwr - a.pwr)
-              .slice(0, 3)
-              .map((x) => x.id);
-          }
-          if (!oppSquad.length) return reply(`<@${oppId}> has no rodents yet.`, { ephemeral: true });
-
-          const oppPwr = oppSquad.reduce((s, id) => s + calcRodentPower(spMap[id], oppCounts[id] || 1), 0);
-          const myRoll = Math.round(totalPwr * (0.8 + Math.random() * 0.45));
-          const oppRoll = Math.round(oppPwr * (0.8 + Math.random() * 0.45));
-          const won = myRoll >= oppRoll, reward = 40;
-          const nextMyStats = { ...(user.stats || {}), cd_battle_ts: Date.now() };
-          if (won) await saveUser(uid, { wallet: Number(user.wallet) + reward, stats: nextMyStats });
-          else await Promise.all([saveUser(uid, { stats: nextMyStats }), saveUser(oppId, { wallet: Number(opp.wallet) + reward })]);
-
-          return reply(
-            `<@${uid}> (${squad.map((id) => spMap[id]?.name).join(', ')}) | roll **${myRoll}**\n` +
-            `<@${oppId}> (${oppSquad.map((id) => spMap[id]?.name).join(', ')}) | roll **${oppRoll}**\n\n` +
-            `${won ? `<@${uid}>` : `<@${oppId}>`} wins the clash (**+${chips(reward)}**)!`,
-            { image: animUrl(origin, { anim: 'squad', m: 'battle', n1: uname, n2: opp.username || 'Rival', r1: String(myRoll), r2: String(oppRoll), pay: String(reward) }) }
-          );
-        }
-      }
-
 import { createPublicKey, verify, randomBytes } from 'node:crypto';
 import { waitUntil } from '@vercel/functions';
 
@@ -1142,8 +1037,7 @@ async function buildWrappedPayload(origin, uid, uname, page = 0) {
       `**${num(myFast)}** sub-2s lightning catches *(top ${topPct(myFast, allFast)}%)*`,
       '',
       `Page 1 / 4  |  Server members ranked: ${totalUsers}`,
-    ].join('
-');
+    ].join('\n');
     return buildV2Data({ title: `${uname}'s Burrow Wrapped`, text: body, components: navRow, ephemeral: true });
   }
 
@@ -1164,8 +1058,7 @@ async function buildWrappedPayload(origin, uid, uname, page = 0) {
       `**${monthNames[bestIdx]}** was your biggest month (${num(bestVal)} XP)`,
       '',
       'Page 2 / 4',
-    ].join('
-');
+    ].join('\n');
     return buildV2Data({ title: 'The Rat Pass', image: img, text: body, components: navRow, ephemeral: true });
   }
 
@@ -1173,9 +1066,7 @@ async function buildWrappedPayload(origin, uid, uname, page = 0) {
     const sorted = [...(myRodents || [])].sort((a, b) => Number(b.count || 0) - Number(a.count || 0));
     const fav = sorted[0];
     if (!fav) {
-      return buildV2Data({ title: 'Your Fav Rodent', text: 'You have not caught a rodent yet - grab one in the catch channel first!
-
-Page 3 / 4', components: navRow, ephemeral: true });
+      return buildV2Data({ title: 'Your Fav Rodent', text: 'You have not caught a rodent yet - grab one in the catch channel first!\n\nPage 3 / 4', components: navRow, ephemeral: true });
     }
     const sp = spMap[fav.species_id] || { name: fav.species_id, tier: 'common' };
     const peerCounts = (allRodents || []).filter((r) => r.species_id === fav.species_id).map((r) => Number(r.count || 0));
@@ -1186,8 +1077,7 @@ Page 3 / 4', components: navRow, ephemeral: true });
       `You are in the **top ${pct}%** of **${sp.name}** collectors in this server.`,
       '',
       'Page 3 / 4',
-    ].join('
-');
+    ].join('\n');
     return buildV2Data({ title: 'Your Fav Rodent', image: fav.last_image_url || undefined, text: body, components: navRow, ephemeral: true });
   }
 
@@ -1205,8 +1095,7 @@ Page 3 / 4', components: navRow, ephemeral: true });
     `**${num(quizzes)}** speed quizzes beat | **${num(cheers)}** friends cheered`,
     '',
     'Page 4 / 4  |  Thanks for playing in the Burrow!',
-  ].join('
-');
+  ].join('\n');
   return buildV2Data({ title: 'More Stats', text: body, components: navRow, ephemeral: true });
 }
 
@@ -4643,11 +4532,17 @@ async function handleInteraction(ix, origin) {
         const act = opts.action;
         const [ownedRows, allSpecies] = await Promise.all([sb(`user_rodents?user_id=eq.${encodeURIComponent(uid)}&select=*`), getSpeciesAll()]);
         const spMap = Object.fromEntries((allSpecies || []).map((s) => [s.id, s]));
-        const ownedIds = new Set((ownedRows || []).map((r) => r.species_id));
+        const countMap = Object.fromEntries((ownedRows || []).map((r) => [r.species_id, Number(r.count || 1)]));
+        const ownedIds = new Set(Object.keys(countMap));
         let squad = Array.isArray(user.squad) ? [...user.squad].filter((id) => ownedIds.has(id)).slice(0, 3) : [];
 
         if (act === 'auto') {
-          squad = [...ownedIds].map((id) => spMap[id]).filter(Boolean).sort((a, b) => b.power - a.power).slice(0, 3).map((s) => s.id);
+          squad = [...ownedIds]
+            .map((id) => ({ id, pwr: calcRodentPower(spMap[id], countMap[id]) }))
+            .filter((x) => spMap[x.id])
+            .sort((a, b) => b.pwr - a.pwr)
+            .slice(0, 3)
+            .map((x) => x.id);
           await saveUser(uid, { squad });
         } else if (act === 'equip') {
           const slot = (opts.slot || 1) - 1, sid = (opts.species || '').trim().toLowerCase();
@@ -4656,34 +4551,43 @@ async function handleInteraction(ix, origin) {
           await saveUser(uid, { squad });
         }
 
-        const totalPwr = squad.reduce((s, id) => s + Number(spMap[id]?.power || 0), 0);
+        const totalPwr = squad.reduce((s, id) => s + calcRodentPower(spMap[id], countMap[id] || 1), 0);
         const squadLines = squad.length
-          ? squad.map((id, i) => `${i + 1}. **${spMap[id]?.name || id}** [${(spMap[id]?.tier || '').toUpperCase()}] | pwr **${spMap[id]?.power || 0}**`).join('\n')
+          ? squad.map((id, i) => {
+              const cnt = countMap[id] || 1;
+              const boostPct = Math.min(30, Math.max(0, cnt - 1) * 5);
+              return `${i + 1}. **${spMap[id]?.name || id}** [${(spMap[id]?.tier || '').toUpperCase()}] | pwr **${calcRodentPower(spMap[id], cnt)}**${boostPct > 0 ? ` *(+${boostPct}% dupe boost)*` : ''}`;
+            }).join('\n')
           : 'empty. catch rodents first, then run `/squad auto`.';
 
         if (act === 'view' || act === 'auto' || act === 'equip') {
           const sqParams = { anim: 'squadview', n: uname, pwr: String(totalPwr) };
           squad.forEach((id, i) => {
             const sp = spMap[id];
-            if (sp) sqParams[`s${i}`] = `${sp.name}|${sp.tier}|${sp.power}`;
+            if (sp) sqParams[`s${i}`] = `${sp.name}|${sp.tier}|${calcRodentPower(sp, countMap[id] || 1)}`;
           });
-          return reply(squad.length ? 'Use `/squad expedition` (4h) or `/squad battle member:@user`!' : 'Empty squad. Catch rodents first, then run `/squad auto`.', {
-            image: animUrl(origin, sqParams),
-          });
+          return reply(
+            squad.length
+              ? `${squadLines}\n\nKeep duplicates in \`/zoo\` for up to **+30% Squad Power** (+5% per extra copy)!`
+              : 'Empty squad. Catch rodents first, then run `/squad auto`.',
+            { image: animUrl(origin, sqParams) }
+          );
         }
         if (!squad.length) return reply('equip a squad first with `/squad auto`.', { ephemeral: true });
 
         if (act === 'expedition') {
           const wait = cdLeft(user, 'cd_expedition');
           if (wait > 0) return reply(`squad resting, ready in **${fmtWait(wait)}**.`, { ephemeral: true });
-          const pay = Math.round((90 + totalPwr * (1.2 + Math.random() * 0.7)) * perks.squadBonus);
-          const gotCrate = Math.random() < (perks.squadBonus > 1 ? 0.36 : 0.28);
+          const payMult = Math.max(0.2, Math.min(2.0, Number(settings.payout_mult ?? 0.75)));
+          const pay = Math.round((75 + totalPwr * (1.0 + Math.random() * 0.55)) * perks.squadBonus * payMult);
+          const gotCrate = Math.random() < (perks.squadBonus > 1 ? 0.32 : 0.24);
           const bag = user.items && typeof user.items === 'object' ? { ...user.items } : {};
           if (gotCrate) bag.mystery_crate = Number(bag.mystery_crate || 0) + 1;
-          await saveUser(uid, { wallet: Number(user.wallet) + pay, items: bag, cd_expedition: new Date().toISOString() });
-          const prog = await grantProgress(uid, user, { passXp: 65, passReason: 'Completed Squad Expedition' });
+          await saveUser(uid, { wallet: Number(user.wallet) + pay, items: bag, cd_expedition: new Date().toISOString(), ...addDailyEarnPatch(user, 'earn', pay) });
+          const prog = await grantProgress(uid, user, { passXp: 65, passReason: 'Completed Squad Expedition', questEvent: 'expedition', fresh: true });
+          const qNote = prog.completedQuests?.length ? `\n✅ Rat Pass Quest Complete: **${prog.completedQuests[0].label}** (+${prog.completedQuests[0].xp} XP)` : '';
           return reply(
-            `${squadLines}\n\nreturned with **+${chips(pay)}**${gotCrate ? ' + **1 Burrow Crate** (open in `/inventory`)!' : '.'}\nwallet: **${chips(Number(user.wallet) + pay)}**`,
+            `${squadLines}\n\nreturned with **+${chips(pay)}**${gotCrate ? ' + **1 Burrow Crate** (open in `/inventory`)!' : '.'}${qNote}\nwallet: **${chips(Number(user.wallet) + pay)}**`,
             { image: animUrl(origin, { anim: 'squad', m: 'exp', r1: String(totalPwr), pay: String(pay) }), components: stashBtn(uid), extras: makeAchPopupContainers(origin, uid, uname, prog.unlocked, prog.passInfo) }
           );
         }
@@ -4691,21 +4595,34 @@ async function handleInteraction(ix, origin) {
         if (act === 'battle') {
           const oppId = opts.member;
           if (!oppId || oppId === uid) return reply('pick another member to battle.', { ephemeral: true });
+          const lastBat = Number(user.stats?.cd_battle_ts || 0);
+          if (!user.bypass_cooldowns && Date.now() - lastBat < 2 * 3600e3) {
+            return reply(`squad catching its breath - next battle in **${fmtWait(2 * 3600e3 - (Date.now() - lastBat))}**.`, { ephemeral: true });
+          }
           const [opp, oppOwned] = await Promise.all([
             getUser(oppId, ix.data.resolved?.users?.[oppId]?.global_name || ix.data.resolved?.users?.[oppId]?.username),
-            sb(`user_rodents?user_id=eq.${encodeURIComponent(oppId)}&select=species_id`),
+            sb(`user_rodents?user_id=eq.${encodeURIComponent(oppId)}&select=species_id,count`),
           ]);
-          const oppOwnedSet = new Set((oppOwned || []).map((r) => r.species_id));
+          const oppCounts = Object.fromEntries((oppOwned || []).map((r) => [r.species_id, Number(r.count || 1)]));
+          const oppOwnedSet = new Set(Object.keys(oppCounts));
           let oppSquad = Array.isArray(opp.squad) ? opp.squad.filter((id) => oppOwnedSet.has(id)).slice(0, 3) : [];
-          if (!oppSquad.length) oppSquad = [...oppOwnedSet].map((id) => spMap[id]).filter(Boolean).sort((a, b) => b.power - a.power).slice(0, 3).map((s) => s.id);
+          if (!oppSquad.length) {
+            oppSquad = [...oppOwnedSet]
+              .map((id) => ({ id, pwr: calcRodentPower(spMap[id], oppCounts[id]) }))
+              .filter((x) => spMap[x.id])
+              .sort((a, b) => b.pwr - a.pwr)
+              .slice(0, 3)
+              .map((x) => x.id);
+          }
           if (!oppSquad.length) return reply(`<@${oppId}> has no rodents yet.`, { ephemeral: true });
 
-          const oppPwr = oppSquad.reduce((s, id) => s + Number(spMap[id]?.power || 0), 0);
+          const oppPwr = oppSquad.reduce((s, id) => s + calcRodentPower(spMap[id], oppCounts[id] || 1), 0);
           const myRoll = Math.round(totalPwr * (0.8 + Math.random() * 0.45));
           const oppRoll = Math.round(oppPwr * (0.8 + Math.random() * 0.45));
-          const won = myRoll >= oppRoll, reward = 120;
-          if (won) await saveUser(uid, { wallet: Number(user.wallet) + reward });
-          else await saveUser(oppId, { wallet: Number(opp.wallet) + reward });
+          const won = myRoll >= oppRoll, reward = 40;
+          const nextMyStats = { ...(user.stats || {}), cd_battle_ts: Date.now() };
+          if (won) await saveUser(uid, { wallet: Number(user.wallet) + reward, stats: nextMyStats });
+          else await Promise.all([saveUser(uid, { stats: nextMyStats }), saveUser(oppId, { wallet: Number(opp.wallet) + reward })]);
 
           return reply(
             `<@${uid}> (${squad.map((id) => spMap[id]?.name).join(', ')}) | roll **${myRoll}**\n` +
