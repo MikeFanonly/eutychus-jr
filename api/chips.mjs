@@ -518,7 +518,7 @@ async function renderGif(frames, width, height, { repeat = 0 } = {}) {
     });
   } catch {
     const last = frames[frames.length - 1];
-    const png = await sharp(Buffer.from(applyTypography(last.svg, fonts))).png().toBuffer();
+    const png = await sharp(Buffer.from(applyTypography(last.svg, fonts))).resize(width, height).png().toBuffer();
     return new Response(png, { status: 200, headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } });
   }
 }
@@ -1864,9 +1864,10 @@ async function renderPhotoFx(sp) {
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
-  const subId = (searchParams.get('sub') || '').trim();
-  if (subId) return serveSubmittedPhoto(subId);
   const anim = (searchParams.get('anim') || '').toLowerCase();
+  const subId = (searchParams.get('sub') || '').trim();
+  // Only serve community submitted photos when NOT rendering an animation (prevents collision with &sub= subtitle on work/burrow/crime/rob/heist/safecrack!)
+  if (!anim && subId && /^[a-f0-9]{6,16}$/i.test(subId)) return serveSubmittedPhoto(subId);
 
   if (anim === 'fx') return renderPhotoFx(searchParams);
   if (anim === 'roulette') { const g = buildRouletteFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
