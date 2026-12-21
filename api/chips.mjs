@@ -1486,21 +1486,26 @@ function buildKitchenSvg(sp) {
   const ord = (sp.get('ord') || 'Fresh,Toasted,Herbs').split(',');
   const pk = (sp.get('pk') || '').split(',').filter(Boolean);
   const pay = Number(sp.get('pay') || 0);
+  const hide = sp.get('hide') === '1';
   const done = pk.length >= 3;
-  const accent = done ? (pay >= 300 ? '#15803d' : pay >= 150 ? '#d97706' : '#e11d48') : '#d97706';
+  const accent = done ? (pay >= 220 ? '#15803d' : pay >= 100 ? '#d97706' : '#e11d48') : '#d97706';
   const slots = [0, 1, 2].map((i) => {
     const bx = 34 + i * 200;
     const got = pk[i], match = got && got === ord[i];
-    const fill = !got ? '#fffcf5' : match ? '#dcfce7' : '#fee2e2';
-    const stroke = !got ? '#c9a66b' : match ? '#16a34a' : '#e11d48';
+    const fill = !got ? '#fffcf5' : (hide && !done) ? '#fef3c7' : match ? '#dcfce7' : '#fee2e2';
+    const stroke = !got ? '#c9a66b' : (hide && !done) ? '#d97706' : match ? '#16a34a' : '#e11d48';
+    const wantTxt = (hide && !done) ? 'MEMORY MODE' : `WANT: ${ord[i] || ''}`;
     return `<rect x="${bx}" y="96" width="186" height="92" rx="14" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
-      <text x="${bx + 93}" y="124" text-anchor="middle" fill="#5c3d1e" font-size="12" font-weight="800">WANT: ${esc(ord[i] || '')}</text>
+      <text x="${bx + 93}" y="124" text-anchor="middle" fill="#5c3d1e" font-size="12" font-weight="800">${esc(wantTxt)}</text>
       <text x="${bx + 93}" y="165" text-anchor="middle" fill="#1a1006" font-size="23" font-weight="800">${esc(got || '?')}</text>`;
   }).join('');
-  return foilBrightFrame(W, H, 'CHEESE KITCHEN', accent, `
-    <text x="34" y="76" fill="#1a1006" font-size="20" font-weight="800">TICKET: ${esc(ord.join(' + '))}</text>
+  const topLine = (hide && !done)
+    ? 'TICKET HIDDEN  |  RECALL THE ORDER! (15S)'
+    : `TICKET: ${ord.join(' + ')}${!done ? '  (MEMORIZE FAST!)' : ''}`;
+  return foilBrightFrame(W, H, 'CHEESE KITCHEN  |  MEMORY RUSH', accent, `
+    <text x="34" y="76" fill="#1a1006" font-size="18.5" font-weight="800">${esc(topLine)}</text>
     ${slots}
-    <text x="34" y="230" fill="${accent}" font-size="21" font-weight="800">${done ? `SERVED  +${num(pay)} CHEESE CHIPS` : `STEP ${pk.length + 1} OF 3`}</text>
+    <text x="34" y="230" fill="${accent}" font-size="20" font-weight="800">${done ? `SERVED  +${num(pay)} CHEESE CHIPS` : `STEP ${pk.length + 1} OF 3`}</text>
   `, 2, 8);
 }
 
@@ -1725,6 +1730,181 @@ function buildLastCardFrames(sp) {
 }
 
 
+// ===== 14. ANTI-CHEAT NON-COPYABLE QUIZ CARD (Trivia / Math / Unscramble) =====
+function wrapLines(str, maxChars = 40, maxLines = 3) {
+  const words = String(str || '').trim().split(/\s+/);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) { cur = w; continue; }
+    if ((cur.length + 1 + w.length) <= maxChars) cur += ' ' + w;
+    else {
+      lines.push(cur);
+      cur = w;
+      if (lines.length >= maxLines - 1) break;
+    }
+  }
+  if (cur) lines.push(cur);
+  if (lines.length > maxLines) lines.length = maxLines;
+  return lines;
+}
+
+function buildQuizSvg(sp) {
+  const W = 680, H = 256;
+  const kind = (sp.get('k') || 'TRIVIA').toUpperCase().slice(0, 20);
+  const q = (sp.get('q') || 'Solve quickly!').slice(0, 150);
+  const sec = clamp(Number(sp.get('sec') || 10), 5, 60);
+  const rew = Number(sp.get('rew') || 180);
+  const sub = (sp.get('sub') || '').slice(0, 48);
+  const isUnsc = kind.includes('UNSCRAMBLE');
+  const isMath = kind.includes('MATH');
+  const accent = isMath ? '#38bdf8' : isUnsc ? '#c084fc' : '#ffb703';
+
+  const lines = wrapLines(q, isMath || isUnsc ? 28 : 42, 3);
+  const fontSize = (isMath || isUnsc) ? 34 : (lines.length === 1 ? 23 : lines.length === 2 ? 20 : 18);
+  const startY = lines.length === 1 ? 142 : lines.length === 2 ? 124 : 112;
+  const lineGap = (isMath || isUnsc) ? 40 : 28;
+  const textEls = lines.map((ln, i) =>
+    `<text x="${W / 2}" y="${startY + i * lineGap}" text-anchor="middle" fill="#fff8eb" font-size="${fontSize}" font-weight="800" data-shadow="1">${esc(ln)}</text>`
+  ).join('');
+
+  return foilDarkFrame(W, H, `${kind}  |  ${sec}S TIMER`, accent, `
+    <rect x="28" y="64" width="${W - 56}" height="132" rx="16" fill="#17110b" stroke="${accent}" stroke-opacity="0.55" stroke-width="1.8"/>
+    ${textEls}
+    ${sub ? `<text x="${W / 2}" y="182" text-anchor="middle" fill="#c8b39a" font-size="13" font-weight="700">${esc(sub)}</text>` : ''}
+    <text x="32" y="232" fill="${accent}" font-size="15" font-weight="800">REWARD: +${num(rew)} CHEESE CHIPS</text>
+    <text x="${W - 32}" y="232" text-anchor="end" fill="#fda4af" font-size="13.5" font-weight="800">ANSWER WITHIN ${sec} SECONDS</text>
+  `, 2, 8);
+}
+
+// ===== 15. INTERACTIVE TAP-TO-UPGRADE CRATE CARD =====
+function buildCrateSvg(sp) {
+  const W = 660, H = 258;
+  const stage = clamp(Number(sp.get('st') || 0), 0, 4);
+  const done = sp.get('done') === '1';
+  const res = (sp.get('res') || '').slice(0, 40);
+  const hops = Number(sp.get('hops') || 0);
+  const stages = [
+    { name: 'WOODEN CRATE', col: '#b45309', min: 'UNCOMMON+' },
+    { name: 'BRONZE CRATE', col: '#d97706', min: 'UNCOMMON+' },
+    { name: 'SILVER CRATE', col: '#94a3b8', min: 'RARE+' },
+    { name: 'GOLD CRATE', col: '#ffb703', min: 'EPIC+' },
+    { name: 'GOLDEN HAMSTER', col: '#f43f5e', min: 'MYTHIC+' },
+  ];
+  const cur = stages[stage];
+  const pills = stages.map((s, i) => {
+    const bx = 30 + i * 122;
+    const on = i <= stage;
+    const isNow = i === stage;
+    return `<rect x="${bx}" y="66" width="114" height="30" rx="10" fill="${isNow ? cur.col : on ? '#2b1f12' : '#140e09'}" stroke="${on ? s.col : '#3a2b1d'}" stroke-width="${isNow ? 2.4 : 1.3}"/>
+      <text x="${bx + 57}" y="86" text-anchor="middle" fill="${isNow ? '#140e09' : on ? '#ffe066' : '#6e5b47'}" font-size="10.5" font-weight="800">${s.name.split(' ')[0]}</text>`;
+  }).join('');
+
+  return foilDarkFrame(W, H, done ? 'CRATE OPENED!' : 'TAP TO UPGRADE CRATE', cur.col, `
+    ${pills}
+    <g transform="translate(106,162)">
+      <ellipse cx="0" cy="40" rx="44" ry="8" fill="#000000" opacity="0.38"/>
+      <rect x="-44" y="-34" width="88" height="68" rx="14" fill="#21170e" stroke="${cur.col}" stroke-width="3.2"/>
+      ${done ? crown3D(0, 0, 0.95) : cheese3D(0, 2, 0.92)}
+    </g>
+    <text x="182" y="142" fill="#c8b39a" font-size="13" font-weight="800">${done ? `FINAL TIER: ${cur.name} (${hops} UPGRADES)` : `CURRENT TIER: ${cur.name} (FLOOR: ${cur.min})`}</text>
+    <text x="182" y="180" fill="${done ? '#34d399' : '#ffe066'}" font-size="24" font-weight="800" data-shadow="1">${esc(done ? (res || 'LOOT UNLOCKED!') : 'TAP BELOW TO ROLL UPGRADE!')}</text>
+    <text x="182" y="212" fill="#c8b39a" font-size="13.5" font-weight="700">${done ? 'ADDED TO YOUR ZOO / WALLET' : 'EACH TAP EITHER UPGRADES TIER OR BURSTS OPEN'}</text>
+  `, stage + 1, 8);
+}
+
+// ===== 16. /WRAPPED 12-MONTH RAT PASS BAR CHART =====
+function buildWrappedXpSvg(sp) {
+  const W = 660, H = 264;
+  const months = (sp.get('m') || '0,0,0,0,0,0,0,0,0,0,0,0').split(',').slice(0, 12).map((v) => Math.max(0, Number(v) || 0));
+  while (months.length < 12) months.push(0);
+  const tot = Number(sp.get('tot') || 0);
+  const lvl = Number(sp.get('lvl') || 0);
+  const best = (sp.get('best') || 'December').slice(0, 14);
+  const labels = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+  const maxV = Math.max(100, ...months);
+
+  const bars = months.map((val, i) => {
+    const bx = 42 + i * 49;
+    const bh = val > 0 ? Math.max(10, Math.round((val / maxV) * 102)) : 4;
+    const by = 204 - bh;
+    const isPeak = val > 0 && val === Math.max(...months);
+    return `
+      <rect x="${bx}" y="${by}" width="32" height="${bh}" rx="6" fill="${isPeak ? 'url(#gGold)' : val > 0 ? '#926630' : '#2a2016'}"/>
+      <text x="${bx + 16}" y="226" text-anchor="middle" fill="${isPeak ? '#ffe066' : '#c8b39a'}" font-size="12" font-weight="800">${labels[i]}</text>
+    `;
+  }).join('');
+
+  return foilDarkFrame(W, H, 'WRAPPED  |  THE RAT PASS', '#34d399', `
+    <text x="34" y="76" fill="#fff8eb" font-size="22" font-weight="800" data-shadow="1">${num(tot)} XP GAINED  |  LEVEL ${lvl}</text>
+    <text x="${W - 34}" y="76" text-anchor="end" fill="#ffe066" font-size="13.5" font-weight="800">BEST: ${esc(best.toUpperCase())}</text>
+    <line x1="32" y1="205" x2="${W - 32}" y2="205" stroke="#4a3623" stroke-width="1.5"/>
+    ${bars}
+  `, 2, 8);
+}
+
+// ===== 17. /RANKINGS MULTI-TAB FOIL CARD (Richest / Rodents / Fastest / Squads) =====
+function buildRankingsGifFrames(data) {
+  const W = 760;
+  const tab = data.tab || 'chips';
+  const rowsAll = data.rows || [];
+  const targetUid = data.uid || '';
+  const top7 = rowsAll.slice(0, 7);
+  const selectedIdx = targetUid ? rowsAll.findIndex((r) => String(r.id) === String(targetUid)) : -1;
+  const showPinnedFooter = selectedIdx >= 7;
+  const H = 140 + Math.max(1, top7.length) * 56 + (showPinnedFooter ? 74 : 0);
+
+  const metaMap = {
+    chips: { title: 'BURROW RANKINGS  |  RICHEST', sub: 'WALLET + VAULT', accent: '#ffb703' },
+    rodents: { title: 'BURROW RANKINGS  |  MOST RODENTS', sub: 'TOTAL CAUGHT', accent: '#38bdf8' },
+    fastest: { title: 'BURROW RANKINGS  |  FASTEST REFLEX', sub: 'BEST CATCH TIME', accent: '#34d399' },
+    squads: { title: 'BURROW RANKINGS  |  TOP SQUADS', sub: '3-RODENT POWER', accent: '#c084fc' },
+  };
+  const meta = metaMap[tab] || metaMap.chips;
+
+  const frames = [];
+  for (let f = 0; f < 8; f++) {
+    const crownBob = Math.sin((f / 8) * Math.PI * 2) * 3;
+    const rows = top7.map((r, i) => {
+      const y = 78 + i * 56;
+      const isSelected = targetUid && String(r.id) === String(targetUid);
+      const rankCol = i === 0 ? '#ffe066' : i === 1 ? '#e2e8f0' : i === 2 ? '#fb923c' : '#c8b39a';
+      const rowFill = isSelected ? '#2e2112' : i === 0 ? '#271b0d' : '#17110b';
+      const rowStroke = isSelected ? '#38bdf8' : i === 0 ? 'url(#gGold)' : '#3d2d1f';
+      const tagStr = r.tag ? `  [${r.tag}]` : '';
+      return `
+        <rect x="26" y="${y}" width="${W - 52}" height="48" rx="13" fill="${rowFill}" stroke="${rowStroke}" stroke-width="${isSelected || i === 0 ? 2.2 : 1.3}"/>
+        ${i === 0 ? crown3D(58, y + 24 + crownBob, 0.56) : `<text x="58" y="${y + 30}" text-anchor="middle" fill="${rankCol}" font-size="16" font-weight="800">#${i + 1}</text>`}
+        <text x="96" y="${y + 30}" fill="#fff8eb" font-size="16" font-weight="800">${esc(r.name.slice(0, 19))}${esc(tagStr)}</text>
+        <text x="${W - 42}" y="${y + 30}" text-anchor="end" fill="${meta.accent}" font-size="16.5" font-weight="800">${esc(r.valText)}</text>
+      `;
+    }).join('');
+
+    let pinnedBlock = '';
+    if (showPinnedFooter) {
+      const sel = rowsAll[selectedIdx];
+      const py = 78 + top7.length * 56 + 14;
+      pinnedBlock = `
+        <line x1="26" y1="${py - 8}" x2="${W - 26}" y2="${py - 8}" stroke="${meta.accent}" stroke-opacity="0.35" stroke-dasharray="5 5"/>
+        <rect x="26" y="${py}" width="${W - 52}" height="48" rx="13" fill="#2b2013" stroke="#38bdf8" stroke-width="2.2"/>
+        <text x="58" y="${py + 30}" text-anchor="middle" fill="#38bdf8" font-size="16" font-weight="800">#${selectedIdx + 1}</text>
+        <text x="96" y="${py + 30}" fill="#fff8eb" font-size="16" font-weight="800">${esc(sel.name.slice(0, 18))}  [RANK #${selectedIdx + 1} OF ${rowsAll.length}]</text>
+        <text x="${W - 42}" y="${py + 30}" text-anchor="end" fill="${meta.accent}" font-size="16.5" font-weight="800">${esc(sel.valText)}</text>
+      `;
+    }
+
+    frames.push({
+      delay: 145,
+      svg: foilDarkFrame(W, H, meta.title, meta.accent, `
+        <text x="${W - 58}" y="35" text-anchor="end" fill="#c8b39a" font-size="12" font-weight="800">${meta.sub}</text>
+        ${rows || '<text x="36" y="130" fill="#c8b39a" font-size="16" font-weight="700">NO ENTRIES YET</text>'}
+        ${pinnedBlock}
+      `, f, 8),
+    });
+  }
+  return { frames, W, H, repeat: 0 };
+}
+
 // ===== PERMANENT COMMUNITY PHOTO SERVER (?sub=<id>) =====
 async function serveSubmittedPhoto(subId) {
   if (!subId) return new Response('not found', { status: 404 });
@@ -1897,9 +2077,12 @@ export async function GET(request) {
   if (anim === 'safe') return renderPng(buildSafeSvg(searchParams));
   if (anim === 'duel') return renderPng(buildDuelSvg(searchParams));
   if (anim === 'squad') { const g = buildSquadFrames(searchParams); return renderGif(g.frames, g.W, g.H, { repeat: g.repeat }); }
+  if (anim === 'quiz') return renderPng(buildQuizSvg(searchParams));
+  if (anim === 'crate') return renderPng(buildCrateSvg(searchParams));
+  if (anim === 'wrappedxp') return renderPng(buildWrappedXpSvg(searchParams));
 
   const rawView = (searchParams.get('view') || 'wallet').toLowerCase();
-  const view = ['wallet', 'board', 'market'].includes(rawView) ? rawView : 'wallet';
+  const view = ['wallet', 'board', 'market', 'rankings'].includes(rawView) ? rawView : 'wallet';
   const settingsRows = await sb('economy_meta?key=eq.settings&select=val');
   const biasMap = (settingsRows && settingsRows[0] && settingsRows[0].val && settingsRows[0].val.market_bias) || {};
 
@@ -1925,12 +2108,79 @@ export async function GET(request) {
   const crownRows = await sb('economy_meta?key=eq.crown&select=val');
   if (crownRows && crownRows[0] && crownRows[0].val) data.crown = crownRows[0].val;
 
-  if (view === 'board') {
-    const rows = await sb('economy_users?select=user_id,username,wallet,vault,bounty&limit=200');
-    data.leaders = (rows || [])
-      .map((r) => ({ id: r.user_id, name: r.username || 'member', total: Number(r.wallet || 0) + Number(r.vault || 0), bounty: Number(r.bounty || 0) }))
-      .sort((a, b) => b.total - a.total);
-    const g = buildBoardGifFrames(data);
+  if (view === 'board' || view === 'rankings') {
+    const tab = (searchParams.get('tab') || 'chips').toLowerCase();
+    const safeTab = ['chips', 'rodents', 'fastest', 'squads'].includes(tab) ? tab : 'chips';
+    const [users, allSpecies, allOwned] = await Promise.all([
+      sb('economy_users?select=user_id,username,wallet,vault,bounty,total_catches,fastest_catch_ms,squad&limit=200'),
+      safeTab === 'squads' ? sb('rodent_species?select=id,power') : Promise.resolve([]),
+      safeTab === 'squads' ? sb('user_rodents?select=user_id,species_id,count&limit=2000') : Promise.resolve([]),
+    ]);
+    let rows = [];
+    if (safeTab === 'chips') {
+      rows = (users || [])
+        .map((r) => {
+          const total = Number(r.wallet || 0) + Number(r.vault || 0);
+          const tags = [];
+          if (data.crown.holder_id && data.crown.holder_id === r.user_id) tags.push('CROWN');
+          if (Number(r.bounty || 0) > 0) tags.push(`BOUNTY ${num(r.bounty)}`);
+          if (uid && String(r.user_id) === String(uid)) tags.push('YOU');
+          return { id: r.user_id, name: r.username || 'member', sort: total, valText: `${num(total)} CHEESE CHIPS`, tag: tags.join(' | ') };
+        })
+        .sort((a, b) => b.sort - a.sort);
+    } else if (safeTab === 'rodents') {
+      rows = (users || [])
+        .filter((r) => Number(r.total_catches || 0) > 0)
+        .map((r) => ({
+          id: r.user_id,
+          name: r.username || 'member',
+          sort: Number(r.total_catches || 0),
+          valText: `${num(r.total_catches || 0)} CAUGHT`,
+          tag: uid && String(r.user_id) === String(uid) ? 'YOU' : '',
+        }))
+        .sort((a, b) => b.sort - a.sort);
+    } else if (safeTab === 'fastest') {
+      rows = (users || [])
+        .filter((r) => r.fastest_catch_ms !== null && r.fastest_catch_ms !== undefined && Number(r.fastest_catch_ms) > 0)
+        .map((r) => {
+          const ms = Number(r.fastest_catch_ms);
+          return {
+            id: r.user_id,
+            name: r.username || 'member',
+            sort: ms,
+            valText: ms < 60000 ? `${(ms / 1000).toFixed(2)}S` : `${Math.floor(ms / 60000)}M ${Math.floor((ms % 60000) / 1000)}S`,
+            tag: uid && String(r.user_id) === String(uid) ? 'YOU' : '',
+          };
+        })
+        .sort((a, b) => a.sort - b.sort);
+    } else {
+      const pwrMap = Object.fromEntries((allSpecies || []).map((s) => [s.id, Number(s.power || 10)]));
+      const ownedByUser = {};
+      for (const o of (allOwned || [])) {
+        if (!ownedByUser[o.user_id]) ownedByUser[o.user_id] = {};
+        ownedByUser[o.user_id][o.species_id] = Number(o.count || 1);
+      }
+      const calcPwr = (spId, cnt) => Math.round((pwrMap[spId] || 10) * (1 + Math.min(0.30, Math.max(0, cnt - 1) * 0.05)));
+      rows = (users || [])
+        .map((r) => {
+          const own = ownedByUser[r.user_id] || {};
+          let sq = Array.isArray(r.squad) ? r.squad.filter((id) => own[id] > 0).slice(0, 3) : [];
+          if (!sq.length) {
+            sq = Object.keys(own).sort((a, b) => calcPwr(b, own[b]) - calcPwr(a, own[a])).slice(0, 3);
+          }
+          const totalPwr = sq.reduce((s, id) => s + calcPwr(id, own[id] || 1), 0);
+          return {
+            id: r.user_id,
+            name: r.username || 'member',
+            sort: totalPwr,
+            valText: `${num(totalPwr)} PWR`,
+            tag: uid && String(r.user_id) === String(uid) ? 'YOU' : '',
+          };
+        })
+        .filter((r) => r.sort > 0)
+        .sort((a, b) => b.sort - a.sort);
+    }
+    const g = buildRankingsGifFrames({ tab: safeTab, rows, uid });
     return renderGif(g.frames, g.W, g.H, { repeat: g.repeat });
   }
 
