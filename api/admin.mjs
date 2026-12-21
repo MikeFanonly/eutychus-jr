@@ -1,4 +1,4 @@
-// Staff Control Panel API for Eutychus Jr. v12
+// Staff Control Panel API for Eutychus Jr. v13
 // Discord OAuth2 + live role verification, CORS for mikes-fanclub GitHub Pages, and emoji sync.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -348,7 +348,9 @@ export async function GET(request) {
         visionModel: (settings.vision_model || process.env.GEMINI_VISION_MODEL || 'gemini-helium').trim(),
         visionDiag,
         reddit: Boolean((process.env.REDDIT_CLIENT_ID || '').trim() && (process.env.REDDIT_CLIENT_SECRET || '').trim()),
-        stock: Boolean((process.env.PEXELS_API_KEY || '').trim() || (process.env.PIXABAY_API_KEY || '').trim()),
+        unsplash: Boolean((process.env.UNSPLASH_ACCESS_KEY || '').trim()),
+        pixabay: Boolean((process.env.PIXABAY_API_KEY || '').trim()),
+        stock: Boolean((process.env.UNSPLASH_ACCESS_KEY || '').trim() || (process.env.PIXABAY_API_KEY || '').trim() || (process.env.PEXELS_API_KEY || '').trim()),
       },
     });
   } catch (err) {
@@ -583,7 +585,8 @@ export async function POST(request) {
       const d = await r.json();
       if (!r.ok || !d.ok) return jsonRes(request, { ok: false, error: d.error || d.result?.error || 'vision test failed' }, 400);
       const res = d.result || {};
-      return jsonRes(request, { ok: true, msg: res.ok ? `Vision OK (${res.model}, score ${res.score}/10: ${res.reason})` : `Vision active (${res.model}) - rejected dirty batch (${res.reason})` });
+      const srcLbl = d.source ? ` via ${d.source}` : '';
+      return jsonRes(request, { ok: true, msg: res.ok ? `Vision OK (${res.model}${srcLbl}, score ${res.score}/10: ${res.reason})` : `Vision active (${res.model}${srcLbl}) - rejected dirty batch (${res.reason})` });
     }
 
     if (action === 'save_catch_settings') {
