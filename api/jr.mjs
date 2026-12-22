@@ -1656,7 +1656,7 @@ const SPECIES_SUBREDDIT = {
 
 const SPECIES_SEARCH = {
   alley_rat: ['brown rat wild', 'Rattus norvegicus'],
-  pantry_mouse: ['house mouse eating', 'Mus musculus'],
+  pantry_mouse: ['cute pet mouse', 'fancy mouse closeup'],
   cardboard_rat: ['rat cardboard box', 'pet rat'],
   tiny_mouse: ['harvest mouse', 'Micromys minutus'],
   cheese_thief: ['mouse cheese', 'mouse eating'],
@@ -1906,13 +1906,13 @@ async function fetchWikiCandidates(query, category, recentUrls = []) {
 }
 
 // 5. Strict Cute & Clean Gemini Vision Filter (gemini-helium default + minimal thinking -> flash-lite fallback)
-async function callGeminiVisionBatch(sampleUrls, allowedSpecies, lockedSpecies = null, customModel = null) {
+async function callGeminiVisionBatch(sampleUrls, allowedSpecies, lockedSpecies = null, customModel = null, minScore = 7) {
   if (!GEMINI_API_KEY || !sampleUrls.length) return { error: 'no GEMINI_API_KEY configured' };
   const fetched = await Promise.all(sampleUrls.slice(0, 5).map(async (u, idx) => {
     try {
       const r = await fetch(u, {
         headers: { 'User-Agent': 'EutychusJrDiscordBot/4.0' },
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(4000),
       });
       if (!r.ok) return null;
       const ct = (r.headers.get('content-type') || 'image/jpeg').split(';')[0];
@@ -1969,7 +1969,7 @@ async function callGeminiVisionBatch(sampleUrls, allowedSpecies, lockedSpecies =
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ parts }], generationConfig: genCfg }),
-        signal: AbortSignal.timeout(7000),
+        signal: AbortSignal.timeout(8500),
       });
       if (!gRes.ok) {
         const errTxt = await gRes.text().catch(() => '');
@@ -1981,7 +1981,7 @@ async function callGeminiVisionBatch(sampleUrls, allowedSpecies, lockedSpecies =
       const cleanJson = rawTxt.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
       const parsed = JSON.parse(cleanJson);
       const score = Number(parsed?.score ?? 8);
-      if (!parsed || parsed.ok === false || score < 7) {
+      if (!parsed || parsed.ok === false || score < minScore) {
         return { rejectedAll: true, model, score, reason: String(parsed?.reason || 'failed cleanliness/cute check') };
       }
       const chosenItem = valid.find((v) => v.idx === Number(parsed.best_index)) || valid[0];
@@ -2066,12 +2066,12 @@ async function resolveRodentSpawn(origin, speciesAll, recentUrls, settings, { fo
     const allowedForMatch = lockedSpecies ? [lockedSpecies] : (tierPool.length ? tierPool : [chosen]);
     const customModel = settings?.vision_model || null;
 
-    // Pass 1: inspect first 5 candidates
-    let verdict = await callGeminiVisionBatch(candidates.slice(0, 5), allowedForMatch, lockedSpecies, customModel);
+    // Pass 1: inspect first 5 candidates (strict 7/10)
+    let verdict = await callGeminiVisionBatch(candidates.slice(0, 5), allowedForMatch, lockedSpecies, customModel, 7);
 
-    // Pass 2: if all 5 were dirty/dead/cages, scan next 5 candidates!
+    // Pass 2: if all 5 were rejected, scan next 5 with a slightly softer 6/10 bar
     if (verdict?.rejectedAll && candidates.length > 5) {
-      verdict = await callGeminiVisionBatch(candidates.slice(5, 10), allowedForMatch, lockedSpecies, customModel);
+      verdict = await callGeminiVisionBatch(candidates.slice(5, 10), allowedForMatch, lockedSpecies, customModel, 6);
     }
 
     // Save live diagnostic status into settings so staff.html shows real AI status!
