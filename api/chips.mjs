@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY;
+const JR_BOT_TOKEN = (process.env.JR_BOT_TOKEN || '').trim();
 
 const BURROWS = [
   { name: 'Cardboard Box', accent: '#b45309' },
@@ -2044,17 +2045,66 @@ async function renderPhotoFx(sp) {
 
 
 // ===== 18. COMMUNITY FOIL BANNERS (Giveaways, Events, Contest Podium, Festival Stamps) =====
-async function renderCachedPng(svg) {
+async function resolveStoredCommunityArtwork(ref) {
+  const match = String(ref || '').match(/^discord-attachment:\/\/(\d{15,22})\/(\d{15,22})\/(\d{15,22})$/);
+  if (!match || !JR_BOT_TOKEN) return null;
+  const [, channelId, messageId, attachmentId] = match;
+  const channelRes = await fetch(`https://discord.com/api/v10/channels/${channelId}`, {
+    headers: { Authorization: `Bot ${JR_BOT_TOKEN}` }, signal: AbortSignal.timeout(5000),
+  });
+  if (!channelRes.ok) return null;
+  const channel = await channelRes.json();
+  if (channel.name !== 'eutychus-jr-storage' || channel.type !== 0) return null;
+  const messageRes = await fetch(`https://discord.com/api/v10/channels/${channelId}/messages/${messageId}`, {
+    headers: { Authorization: `Bot ${JR_BOT_TOKEN}` }, signal: AbortSignal.timeout(7000),
+  });
+  if (!messageRes.ok) return null;
+  const message = await messageRes.json();
+  const attachment = (message.attachments || []).find((item) => item.id === attachmentId);
+  if (!attachment?.url || Number(attachment.size || 0) > 8_000_000) return null;
+  const url = new URL(attachment.url);
+  if (!['cdn.discordapp.com', 'media.discordapp.net'].includes(url.hostname)) return null;
+  const imageRes = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!imageRes.ok) return null;
+  const mime = (imageRes.headers.get('content-type') || attachment.content_type || '').split(';')[0].trim().toLowerCase();
+  if (!mime.startsWith('image/')) return null;
+  return { buf: Buffer.from(await imageRes.arrayBuffer()), mime };
+}
+
+async function renderCachedPng(svgOrBuilder, artworkRef = '') {
+  const artwork = artworkRef ? await resolveStoredCommunityArtwork(artworkRef).catch(() => null) : null;
+  const svg = typeof svgOrBuilder === 'function' ? svgOrBuilder(Boolean(artwork)) : svgOrBuilder;
   try {
     const [sharpMod, fonts] = await Promise.all([import('sharp'), loadFonts()]);
     const sharp = sharpMod.default || sharpMod;
-    const png = await sharp(Buffer.from(applyTypography(svg, fonts))).png({ compressionLevel: 8 }).toBuffer();
-    return new Response(png, {
-      status: 200,
-      headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600, s-maxage=86400' },
-    });
+    let png = await sharp(Buffer.from(applyTypography(svg, fonts))).png({ compressionLevel: 8 }).toBuffer();
+    if (artwork?.buf) {
+      const panelWidth = 588;
+      const panelHeight = 180;
+      const panel = await sharp(artwork.buf).rotate().resize(panelWidth, panelHeight, { fit: 'cover', position: 'attention' }).png().toBuffer();
+      const maskSvg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${panelWidth}" height="${panelHeight}"><rect x="0.5" y="0.5" width="587" height="179" rx="20" fill="white" stroke="white" stroke-width="1"/></svg>`);
+      const roundedPanel = await sharp(panel).ensureAlpha().composite([{ input: maskSvg, blend: 'dest-in' }]).png().toBuffer();
+      png = await sharp(png).composite([{ input: roundedPanel, left: 86, top: 132 }]).png().toBuffer();
+    }
+    return new Response(png, { status: 200, headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600, s-maxage=86400' } });
   } catch {
     return new Response(svg, { status: 200, headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=300' } });
+  }
+}
+
+async function renderStoredCommunityArtwork(artworkRef) {
+  try {
+    const artwork = await resolveStoredCommunityArtwork(artworkRef);
+    if (!artwork?.buf) return new Response('Artwork unavailable', { status: 404 });
+    if (artwork.mime === 'image/gif') {
+      return new Response(artwork.buf, { status: 200, headers: { 'Content-Type': 'image/gif', 'Cache-Control': 'public, max-age=3600, s-maxage=86400' } });
+    }
+    const sharpMod = await import('sharp');
+    const sharp = sharpMod.default || sharpMod;
+    const png = await sharp(artwork.buf).rotate().resize(1200, 1200, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+    return new Response(png, { status: 200, headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600, s-maxage=86400' } });
+  } catch {
+    return new Response('Artwork unavailable', { status: 404 });
   }
 }
 
@@ -2063,74 +2113,127 @@ function safeHex(raw, fallback = '#ffb703') {
   return /^[0-9a-f]{6}$/i.test(s) ? `#${s}` : fallback;
 }
 
-function buildGiveawayBannerSvg(sp) {
-  const W = 700, H = 228;
-  const title = (sp.get('t') || 'GIVEAWAY').slice(0, 32);
-  const prize = (sp.get('r') || 'PRIZE TBA').slice(0, 38);
-  const winners = Math.max(1, Number(sp.get('w') || 1));
+function wrapPosterText(raw, maxChars, maxLines = 2) {
+  const clean = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [''];
+  if (clean.length <= maxChars || maxLines <= 1) return [clean.slice(0, maxChars)];
+  const words = clean.split(' ');
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) {
+      cur = w.length > maxChars ? w.slice(0, maxChars) : w;
+    } else if ((cur.length + 1 + w.length) <= maxChars) {
+      cur += ' ' + w;
+    } else {
+      lines.push(cur);
+      if (lines.length >= maxLines - 1) {
+        const rest = clean.slice(lines.join(' ').length).trim();
+        lines.push(rest.length > maxChars ? rest.slice(0, maxChars - 1) + '.' : rest);
+        return lines;
+      }
+      cur = w.length > maxChars ? w.slice(0, maxChars) : w;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, maxLines);
+}
+
+function renderSvgLines(lines, { x = 380, y, lineGap, fill, size, weight = 800, ls = 0 }) {
+  const arr = (lines || []).filter(Boolean);
+  if (!arr.length) return '';
+  const startY = arr.length === 1 ? y : y - Math.round(((arr.length - 1) * lineGap) / 2);
+  const lsAttr = ls > 0 ? ` letter-spacing="${ls}"` : '';
+  return arr.map((ln, idx) => (
+    `<text x="${x}" y="${startY + idx * lineGap}" text-anchor="middle" fill="${fill}" font-family="Outfit,Arial,sans-serif" font-size="${size}" font-weight="${weight}"${lsAttr}>${esc(ln)}</text>`
+  )).join('');
+}
+
+function buildGiveawayBannerSvg(sp, hasArt = false) {
+  const W = 760, H = 760;
+  const titleRaw = (sp.get('t') || 'GIVEAWAY').slice(0, 44).toUpperCase();
+  const prizeRaw = (sp.get('r') || 'PRIZE TBA').slice(0, 56);
+  const descRaw = (sp.get('d') || 'A little something for the community').slice(0, 74);
+  const titleY = hasArt ? 366 : 262;
+  const descY = hasArt ? 420 : 326;
+  const prizeY = hasArt ? 454 : 368;
+  const footerY = hasArt ? 610 : 540;
+  const winners = Math.max(0, Number(sp.get('w') || 1));
   const status = (sp.get('st') || 'live').toLowerCase();
   const mystery = sp.get('m') === '1' && status === 'live';
-  const accent = status === 'ended' ? '#34d399' : status === 'cancelled' ? '#f43f5e' : safeHex(sp.get('c'), '#ffb703');
-  const tag = status === 'ended' ? 'GIVEAWAY ENDED' : status === 'cancelled' ? 'GIVEAWAY CANCELLED' : mystery ? 'MYSTERY GIVEAWAY' : 'SERVER GIVEAWAY';
-  const emblem = mystery ? diamond3D(106, 128, 1.38) : status === 'ended' ? crown3D(106, 128, 1.42) : cheese3D(106, 130, 1.42);
-  const shownPrize = mystery ? 'HIDDEN UNTIL TIMER ENDS' : prize.toUpperCase();
-  const sub = status === 'ended'
-    ? `${winners} WINNER${winners > 1 ? 'S' : ''} DRAWN`
-    : `${winners} WINNER${winners > 1 ? 'S' : ''}  |  TAP ENTER BELOW`;
+  const accent = status === 'ended' ? '#0f9f6e' : status === 'cancelled' ? '#d9485f' : safeHex(sp.get('c'), '#ffb703');
+  const tag = status === 'ended' ? 'GIVEAWAY COMPLETE' : status === 'cancelled' ? 'GIVEAWAY CANCELLED' : mystery ? 'MYSTERY GIVEAWAY' : 'COMMUNITY GIVEAWAY';
+  const shownPrize = mystery ? 'THE PRIZE IS A SURPRISE' : prizeRaw.toUpperCase();
+  const winnerLabel = status === 'ended' ? `${winners} WINNER${winners === 1 ? '' : 'S'} DRAWN` : `${winners} WINNER SLOT${winners === 1 ? '' : 'S'}`;
 
-  return foilDarkFrame(W, H, tag, accent, `
-    <circle cx="106" cy="128" r="56" fill="#17110b" stroke="${accent}" stroke-width="3"/>
-    ${emblem}
-    <text x="194" y="96" fill="#fff8eb" font-size="30" font-weight="800" data-shadow="1">${esc(title)}</text>
-    <text x="194" y="138" fill="${accent}" font-size="21" font-weight="800">${esc(shownPrize)}</text>
-    <rect x="194" y="156" width="${Math.min(460, Math.max(190, sub.length * 9.2 + 32))}" height="28" rx="14" fill="#1b140d" stroke="${accent}" stroke-opacity="0.6" stroke-width="1.4"/>
-    <text x="210" y="175" fill="#e6d4b5" font-size="12.5" font-weight="800">${esc(sub)}</text>
-  `, 2, 8);
+  const titleLines = titleRaw.length > 24 ? wrapPosterText(titleRaw, 22, 2) : [titleRaw];
+  const titleSize = titleLines.length > 1 ? 30 : titleRaw.length > 18 ? 36 : 46;
+  const descLines = descRaw.length > 44 ? wrapPosterText(descRaw, 42, 2) : [descRaw];
+  const descSize = descLines.length > 1 ? 15.5 : 18;
+  const prizeLines = shownPrize.length > 28 ? wrapPosterText(shownPrize, 28, 2) : [shownPrize];
+  const prizeSize = prizeLines.length > 1 ? 19 : shownPrize.length > 22 ? 22 : 26;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+    <defs>
+      <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff4c7"/><stop offset=".48" stop-color="#ffd68a"/><stop offset="1" stop-color="#ff9f6e"/></linearGradient>
+      <linearGradient id="panel" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fffdf4"/><stop offset="1" stop-color="#fff0d4"/></linearGradient>
+      <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="9" stdDeviation="12" flood-color="#7c3218" flood-opacity=".22"/></filter>
+    </defs>
+    <rect width="760" height="760" rx="34" fill="url(#bg)"/>
+    <circle cx="700" cy="70" r="120" fill="#fff" opacity=".18"/><circle cx="48" cy="550" r="145" fill="#fff" opacity=".15"/>
+    <path d="M0 425 Q180 350 360 430 T760 405 V760 H0Z" fill="#f97355" opacity=".14"/>
+    <rect x="34" y="34" width="692" height="692" rx="28" fill="url(#panel)" stroke="#fff" stroke-width="5" filter="url(#shadow)"/>
+    <rect x="58" y="58" width="644" height="54" rx="27" fill="${accent}"/>
+    <text x="380" y="93" text-anchor="middle" fill="#fff" font-family="Outfit,Arial,sans-serif" font-size="21" font-weight="800" letter-spacing="2.5">${esc(tag)}</text>
+    ${renderSvgLines(titleLines, { x: 380, y: titleY, lineGap: 36, fill: '#35251d', size: titleSize, weight: 900 })}
+    ${renderSvgLines(descLines, { x: 380, y: descY, lineGap: 21, fill: '#73523e', size: descSize, weight: 600 })}
+    <rect x="86" y="${prizeY}" width="588" height="132" rx="22" fill="#fff" stroke="${accent}" stroke-width="3"/>
+    <text x="380" y="${prizeY + 38}" text-anchor="middle" fill="#96745b" font-family="Outfit,Arial,sans-serif" font-size="16" font-weight="800" letter-spacing="3">${mystery ? 'MYSTERY REWARD' : 'THE PRIZE'}</text>
+    ${renderSvgLines(prizeLines, { x: 380, y: prizeY + 90, lineGap: 25, fill: '#332318', size: prizeSize, weight: 900 })}
+    <rect x="86" y="${footerY}" width="588" height="68" rx="16" fill="#fff0d4"/>
+    <text x="380" y="${footerY + 26}" text-anchor="middle" fill="#a06b43" font-family="Outfit,Arial,sans-serif" font-size="13" font-weight="800" letter-spacing="1.5">${esc(winnerLabel)}</text>
+    <text x="380" y="${footerY + 54}" text-anchor="middle" fill="#35251d" font-family="Outfit,Arial,sans-serif" font-size="20" font-weight="900">${status === 'ended' ? 'RESULTS POSTED' : status === 'cancelled' ? 'CLOSED' : 'ENTER BELOW'}</text>
+  </svg>`;
 }
 
-function buildEventBannerSvg(sp) {
-  const W = 700, H = 228;
+function buildEventBannerSvg(sp, hasArt = false) {
+  const W = 760, H = 760;
   const mode = (sp.get('m') || 'contest').toLowerCase();
-  const title = (sp.get('t') || 'SERVER EVENT').slice(0, 32);
-  const sub = (sp.get('s') || '').slice(0, 44);
-  const phase = (sp.get('ph') || 'open').toUpperCase().slice(0, 18);
+  const titleRaw = (sp.get('t') || 'SERVER EVENT').slice(0, 44).toUpperCase();
+  const sub = (sp.get('s') || '').slice(0, 90);
+  const titleY = hasArt ? 366 : 262;
+  const detailY = hasArt ? 422 : 328;
+  const infoY = hasArt ? 462 : 374;
+  const promptY = hasArt ? 604 : 532;
+  const phase = (sp.get('ph') || 'open').toUpperCase().slice(0, 24);
+  const accent = safeHex(sp.get('c'), mode === 'live' ? '#38bdf8' : mode === 'festival' ? '#f59e0b' : '#a78bfa');
+  const tag = mode === 'festival' ? `FESTIVAL  |  ${phase}` : mode === 'live' ? `LIVE EVENT  |  ${phase}` : `COMMUNITY CONTEST  |  ${phase}`;
+  const detailRaw = (mode === 'live' ? (sp.get('loc') || 'DISCORD SERVER') : mode === 'festival' ? (sp.get('g') || 'COLLECT FESTIVAL STAMPS') : (sub || 'SUBMIT YOUR ENTRY TO COMPETE')).slice(0, 74);
+  const boxTextRaw = (mode === 'contest' ? (sp.get('pr') || 'COMMUNITY ENTRIES WELCOME') : detailRaw).slice(0, 56).toUpperCase();
+  const prompt = mode === 'live' ? 'CHOOSE YOUR RSVP BELOW' : mode === 'festival' ? 'JOIN IN  |  COLLECT STAMPS  |  HAVE FUN' : (phase.includes('VOTING') ? 'VOTE FOR YOUR FAVOURITES BELOW' : 'SUBMIT YOUR ENTRY BELOW');
 
-  if (mode === 'festival') {
-    const accent = safeHex(sp.get('c'), '#d97706');
-    const goal = (sp.get('g') || 'COLLECT FESTIVAL STAMPS').slice(0, 38);
-    return foilBrightFrame(W, H, `FESTIVAL  |  ${phase}`, accent, `
-      <circle cx="106" cy="128" r="56" fill="#fffcf5" stroke="${accent}" stroke-width="3.2"/>
-      ${mouse3D(94, 134, 1.18, true)}
-      ${cheese3D(128, 146, 0.72)}
-      <text x="194" y="98" fill="#1a1006" font-size="30" font-weight="800">${esc(title)}</text>
-      <text x="194" y="138" fill="${accent}" font-size="19" font-weight="800">${esc(sub || goal)}</text>
-      <rect x="194" y="156" width="${Math.min(460, Math.max(190, goal.length * 9 + 34))}" height="28" rx="14" fill="#23160a" stroke="url(#gGold)" stroke-width="1.3"/>
-      <text x="210" y="175" fill="#ffe066" font-size="12" font-weight="800">${esc(goal.toUpperCase())}</text>
-    `, 2, 8);
-  }
+  const titleLines = titleRaw.length > 24 ? wrapPosterText(titleRaw, 22, 2) : [titleRaw];
+  const titleSize = titleLines.length > 1 ? 30 : titleRaw.length > 18 ? 36 : 46;
+  const detailLines = detailRaw.length > 42 ? wrapPosterText(detailRaw, 40, 2) : [detailRaw];
+  const detailSize = detailLines.length > 1 ? 16 : detailRaw.length > 30 ? 18 : 21;
+  const boxLines = boxTextRaw.length > 28 ? wrapPosterText(boxTextRaw, 28, 2) : [boxTextRaw];
+  const boxSize = boxLines.length > 1 ? 18 : boxTextRaw.length > 22 ? 20 : 22;
 
-  if (mode === 'live') {
-    const accent = safeHex(sp.get('c'), '#38bdf8');
-    const loc = (sp.get('loc') || 'SERVER EVENT').slice(0, 38);
-    return foilDarkFrame(W, H, `LIVE EVENT  |  ${phase}`, accent, `
-      <circle cx="106" cy="128" r="56" fill="#17110b" stroke="${accent}" stroke-width="3"/>
-      ${diamond3D(106, 128, 1.38)}
-      <text x="194" y="98" fill="#fff8eb" font-size="30" font-weight="800" data-shadow="1">${esc(title)}</text>
-      <text x="194" y="138" fill="${accent}" font-size="20" font-weight="800">${esc(loc.toUpperCase())}</text>
-      <text x="194" y="176" fill="#c8b39a" font-size="14" font-weight="700">${esc(sub || 'TAP GOING OR MAYBE BELOW TO RSVP')}</text>
-    `, 2, 8);
-  }
-
-  const accent = safeHex(sp.get('c'), '#c084fc');
-  return foilDarkFrame(W, H, `CONTEST  |  ${phase}`, accent, `
-    <circle cx="106" cy="128" r="56" fill="#17110b" stroke="${accent}" stroke-width="3"/>
-    ${crown3D(106, 128, 1.38)}
-    <text x="194" y="98" fill="#fff8eb" font-size="30" font-weight="800" data-shadow="1">${esc(title)}</text>
-    <text x="194" y="138" fill="#ffe066" font-size="19.5" font-weight="800">${esc((sub || 'SUBMIT YOUR ENTRY TO COMPETE').toUpperCase())}</text>
-    <text x="194" y="176" fill="#c8b39a" font-size="13.5" font-weight="700">ANONYMOUS GALLERY  |  COMMUNITY &amp; STAFF JUDGING</text>
-  `, 2, 8);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+    <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff5d8"/><stop offset=".52" stop-color="#ffe0a3"/><stop offset="1" stop-color="#ffc2a1"/></linearGradient><linearGradient id="panel" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fffefa"/><stop offset="1" stop-color="#fff0d8"/></linearGradient><filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="9" stdDeviation="12" flood-color="#713b21" flood-opacity=".2"/></filter></defs>
+    <rect width="760" height="760" rx="34" fill="url(#bg)"/><circle cx="690" cy="80" r="130" fill="#fff" opacity=".2"/><circle cx="60" cy="540" r="150" fill="#fff" opacity=".17"/>
+    <rect x="34" y="34" width="692" height="692" rx="28" fill="url(#panel)" stroke="#fff" stroke-width="5" filter="url(#shadow)"/>
+    <rect x="58" y="58" width="644" height="54" rx="27" fill="${accent}"/>
+    <text x="380" y="93" text-anchor="middle" fill="#fff" font-family="Outfit,Arial,sans-serif" font-size="20" font-weight="900" letter-spacing="2">${esc(tag)}</text>
+    ${renderSvgLines(titleLines, { x: 380, y: titleY, lineGap: 36, fill: '#33251d', size: titleSize, weight: 900 })}
+    ${renderSvgLines(detailLines, { x: 380, y: detailY, lineGap: 22, fill: '#73523e', size: detailSize, weight: 700 })}
+    <rect x="86" y="${infoY}" width="588" height="114" rx="22" fill="#fff" stroke="${accent}" stroke-width="3"/>
+    <text x="380" y="${infoY + 36}" text-anchor="middle" fill="#98745b" font-family="Outfit,Arial,sans-serif" font-size="15" font-weight="800" letter-spacing="2">${mode === 'contest' ? 'CONTEST DETAILS' : mode === 'festival' ? 'FESTIVAL GOAL' : 'EVENT LOCATION'}</text>
+    ${renderSvgLines(boxLines, { x: 380, y: infoY + 80, lineGap: 24, fill: '#33251d', size: boxSize, weight: 900 })}
+    <rect x="110" y="${promptY}" width="540" height="54" rx="27" fill="${accent}"/>
+    <text x="380" y="${promptY + 35}" text-anchor="middle" fill="#fff" font-family="Outfit,Arial,sans-serif" font-size="17" font-weight="900" letter-spacing="1">${esc(prompt)}</text>
+  </svg>`;
 }
-
 function buildPodiumSvg(sp) {
   const W = 700, H = 310;
   const title = (sp.get('t') || 'CONTEST RESULTS').slice(0, 32);
@@ -2224,8 +2327,9 @@ export async function GET(request) {
   if (anim === 'quiz') return renderPng(buildQuizSvg(searchParams));
   if (anim === 'crate') return renderPng(buildCrateSvg(searchParams));
   if (anim === 'wrappedxp') return renderPng(buildWrappedXpSvg(searchParams));
-  if (anim === 'gwcard') return renderCachedPng(buildGiveawayBannerSvg(searchParams));
-  if (anim === 'evcard') return renderCachedPng(buildEventBannerSvg(searchParams));
+  if (anim === 'communityart') return renderStoredCommunityArtwork(searchParams.get('art') || '');
+  if (anim === 'gwcard') return renderCachedPng((hasArt) => buildGiveawayBannerSvg(searchParams, hasArt), searchParams.get('art') || '');
+  if (anim === 'evcard') return renderCachedPng((hasArt) => buildEventBannerSvg(searchParams, hasArt), searchParams.get('art') || '');
   if (anim === 'podium') return renderCachedPng(buildPodiumSvg(searchParams));
   if (anim === 'stamps') return renderCachedPng(buildStampCardSvg(searchParams));
 
