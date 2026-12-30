@@ -1,5 +1,12 @@
 import { createPublicKey, verify, randomBytes } from 'node:crypto';
 import { waitUntil } from '@vercel/functions';
+import {
+  COMMUNITY_COMMANDS,
+  isCommunityInteraction,
+  isModalTrigger,
+  handleCommunityInteraction,
+  runCommunityTick,
+} from '../lib/community.mjs';
 
 const APP_ID = process.env.JR_APP_ID;
 const PUBLIC_KEY = process.env.JR_PUBLIC_KEY;
@@ -2961,6 +2968,7 @@ export async function GET(request) {
       return Response.json({ ok: false, error: 'wrong spawn secret in URL (must match JR_SETUP_SECRET in Vercel)' }, { status: 401, headers: NO_CACHE });
     }
     try {
+      const community = await runCommunityTick(origin).catch((e) => ({ error: e.message }));
       const settings = await getMeta('settings', { catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null });
       const channelId = (searchParams.get('channel') || settings.catch_channel_id || ENV_CATCH_CHANNEL || '').trim();
       if (!channelId) {
@@ -2978,6 +2986,7 @@ export async function GET(request) {
             waiting_species: live.species_name,
             waiting_message_id: live.message_id,
             spawned_at: live.spawned_at,
+            community,
           }, { headers: NO_CACHE });
         }
         if (settings.next_spawn_at && Date.now() < new Date(settings.next_spawn_at).getTime()) {
@@ -2988,6 +2997,7 @@ export async function GET(request) {
             channel_id: channelId,
             mins_left: minsLeft,
             next_spawn_at: settings.next_spawn_at,
+            community,
           }, { headers: NO_CACHE });
         }
       }
@@ -3005,6 +3015,7 @@ export async function GET(request) {
         channel_id: channelId,
         message_id: spawned.messageId,
         next_spawn_at: updatedSettings.next_spawn_at,
+        community,
       }, { headers: NO_CACHE });
     } catch (err) {
       return Response.json({ ok: false, error: err.message }, { status: 500, headers: NO_CACHE });
@@ -3054,7 +3065,7 @@ export async function GET(request) {
   const res = await fetch(url, {
     method: 'PUT',
     headers: { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(COMMANDS),
+    body: JSON.stringify([...COMMANDS, ...COMMUNITY_COMMANDS]),
   });
   const data = await res.json();
   return Response.json({ ok: res.ok, count: Array.isArray(data) ? data.length : 0, data });
@@ -3067,6 +3078,10 @@ async function handleInteraction(ix, origin) {
   const uname = dUser.global_name || dUser.username;
 
   try {
+    if (isCommunityInteraction(ix)) {
+      return await handleCommunityInteraction(ix, origin);
+    }
+
     // ================= BUTTONS =================
     if (ix.type === 3) {
       const parts = ix.data.custom_id.split(':');
@@ -5054,17 +5069,38 @@ async function handleInteraction(ix, origin) {
 async function deliverDeferred(ix, result) {
   if (!result || !ix.token) return;
   const base = `https://discord.com/api/v10/webhooks/${APP_ID}/${ix.token}`;
-  const isButton = ix.type === 3;
+  const isCompOrModal = ix.type === 3 || ix.type === 5;
   try {
-    if (isButton && result.type === 4) {
+    if (isCompOrModal && result.type === 4) {
+      const followupBody = {
+        flags: V2_FLAG | ((result.data?.flags || 0) & 64),
+        components: sanitizeV2Components(result.data?.components || []),
+        ...(result.data?.allowed_mentions ? { allowed_mentions: result.data.allowed_mentions } : {}),
+      };
       const r = await fetch(`${base}?with_components=true`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(result.data || {}),
+        body: JSON.stringify(followupBody),
       });
-      if (r.ok) return;
+      if (!r.ok) {
+        const errTxt = await r.text().catch(() => '');
+        await fetch(`${base}?with_components=true`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            flags: V2_FLAG | 64,
+            components: [{ type: 10, content: `reply fallback (${r.status}): ${errTxt.slice(0, 220)}` }],
+          }),
+        }).catch(() => {});
+      }
+      return;
     }
-    const payload = { flags: V2_FLAG | ((result.data?.flags || 0) & 64), components: sanitizeV2Components(result.data?.components || []) };
+
+    const payload = {
+      flags: V2_FLAG,
+      components: sanitizeV2Components(result.data?.components || []),
+      ...(result.data?.allowed_mentions ? { allowed_mentions: result.data.allowed_mentions } : {}),
+    };
     const r = await fetch(`${base}/messages/@original?with_components=true`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -5072,20 +5108,20 @@ async function deliverDeferred(ix, result) {
     });
     if (r.ok) return;
     const errTxt = await r.text().catch(() => '');
-    await fetch(`${base}/messages/@original?with_components=true`, {
-      method: 'PATCH',
+    await fetch(`${base}?with_components=true`, {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        flags: V2_FLAG,
+        flags: V2_FLAG | 64,
         components: [{ type: 10, content: `reply fallback (${r.status}): ${errTxt.slice(0, 220)}` }],
       }),
     }).catch(() => {});
   } catch (e) {
-    await fetch(`${base}/messages/@original?with_components=true`, {
-      method: 'PATCH',
+    await fetch(`${base}?with_components=true`, {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        flags: V2_FLAG,
+        flags: V2_FLAG | 64,
         components: [{ type: 10, content: `deferred error: ${String(e?.message || e).slice(0, 220)}` }],
       }),
     }).catch(() => {});
@@ -5108,7 +5144,7 @@ export async function POST(request) {
     reply(`error: \`${String(err?.message || err).slice(0, 140)}\``, { ephemeral: true })
   );
 
-  if (ix.type === 2 || ix.type === 3) {
+  if ((ix.type === 2 || ix.type === 3 || ix.type === 5) && !isModalTrigger(ix)) {
     const TIMEOUT = Symbol('defer');
     let timer;
     const raced = await Promise.race([
@@ -5122,8 +5158,10 @@ export async function POST(request) {
     }
 
     waitUntil(work.then((res) => deliverDeferred(ix, res)).catch(() => {}));
-    if (ix.type === 3) return Response.json({ type: 6 });
-    const deferEph = ['admin', 'spawn', 'submit', 'wrapped'].includes(ix.data?.name);
+    if (ix.type === 3 || (ix.type === 5 && ix.message)) return Response.json({ type: 6 });
+    const deferEph = ix.type === 5
+      || ['admin', 'spawn', 'submit', 'wrapped', 'giveaway', 'remind'].includes(ix.data?.name)
+      || (ix.data?.name === 'event' && ix.data?.options?.[0]?.name !== 'list');
     return Response.json(deferEph ? { type: 5, data: { flags: 64 } } : { type: 5 });
   }
 
