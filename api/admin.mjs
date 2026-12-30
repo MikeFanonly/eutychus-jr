@@ -18,6 +18,12 @@ import {
   fireReminderNow,
   deleteCommunityRecord,
   purgeOldCommunityStorage,
+  getCommunitySettings,
+  saveCommunitySettings,
+  getGiveawayModDetails,
+  moderateGiveaway,
+  getEventModDetails,
+  moderateEvent,
 } from '../lib/community.mjs';
 
 const APP_ID = process.env.JR_APP_ID || '';
@@ -343,7 +349,7 @@ export async function GET(request) {
   if (!auth) return jsonRes(request, { ok: false, error: 'not signed in or staff role removed' }, 401);
 
   try {
-    const [users, cases, settings, crown, shopItems, species, spawns, submissions, visionDiag, guildStruct, giveaways, gwEntries, events, evEntries, reminders, studioPresets, mediaRows] = await Promise.all([
+    const [users, cases, settings, crown, shopItems, species, spawns, submissions, visionDiag, guildStruct, giveaways, gwEntries, events, evEntries, reminders, studioPresets, mediaRows, communitySettings] = await Promise.all([
       sb('economy_users?select=user_id,username,wallet,vault,vault_cap,karma,bounty,burrow_level,total_catches,fastest_catch_ms,frozen,frozen_reason,bypass_cooldowns,pass_level,daily_earn_log,updated_at&order=wallet.desc&limit=100'),
       sb('mod_cases?select=*&order=created_at.desc&limit=40'),
       getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {}, catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null }),
@@ -361,6 +367,7 @@ export async function GET(request) {
       sb(`mod_reminders?guild_id=eq.${encodeURIComponent(DEFAULT_GUILD)}&order=fire_at.asc&limit=40`).catch(() => []),
       getMeta('studio_presets', { giveaway: {}, event: {} }).catch(() => ({ giveaway: {}, event: {} })),
       sb('community_media?select=id,image_b64,created_at&limit=200').catch(() => []),
+      getCommunitySettings(true),
     ]);
 
     const gwCounts = {};
@@ -413,6 +420,7 @@ export async function GET(request) {
       events: (events || []).map((e) => ({ ...e, entry_count: evCounts[e.id]?.approved || 0, pending_count: evCounts[e.id]?.pending || 0 })),
       reminders: reminders || [],
       studioPresets: studioPresets || { giveaway: {}, event: {} },
+      communitySettings: communitySettings || {},
       storageStats: {
         mediaCount: (mediaRows || []).length,
         mediaKb: Math.round((mediaRows || []).reduce((s, m) => s + String(m.image_b64 || '').length * 0.75, 0) / 1024),
@@ -586,8 +594,9 @@ export async function POST(request) {
     }
 
     if (action === 'studio_giveaway_update') {
-      const gw = await updateGiveawayFromStudio({ guildId, id: String(body.id || '').trim(), origin, payload: body.payload || {} });
-      return jsonRes(request, { ok: true, giveaway: gw, msg: `Updated live giveaway "${gw.title}"!` });
+      const res = await updateGiveawayFromStudio({ guildId, id: String(body.id || '').trim(), origin, payload: body.payload || {} });
+      const warnTxt = res.warning ? ` (${res.warning})` : '';
+      return jsonRes(request, { ok: true, giveaway: res.giveaway, msg: `Updated live giveaway "${res.giveaway.title}"!${warnTxt}` });
     }
 
     if (action === 'studio_giveaway_end') {
@@ -622,8 +631,9 @@ export async function POST(request) {
     }
 
     if (action === 'studio_event_update') {
-      const ev = await updateEventFromStudio({ guildId, id: String(body.id || '').trim(), origin, payload: body.payload || {} });
-      return jsonRes(request, { ok: true, event: ev, msg: `Updated live event "${ev.title}"!` });
+      const res = await updateEventFromStudio({ guildId, id: String(body.id || '').trim(), origin, payload: body.payload || {} });
+      const warnTxt = res.warnings?.length ? ` (note: ${res.warnings.join('; ')})` : '';
+      return jsonRes(request, { ok: true, event: res.event, msg: `Updated live event "${res.event.title}" & synced Discord!${warnTxt}` });
     }
 
     if (action === 'studio_event_advance') {
@@ -699,6 +709,7 @@ export async function POST(request) {
       // Store design without transient media_id so presets stay lightweight & reusable
       const cleanDesign = JSON.parse(JSON.stringify(body.design || {}));
       delete cleanDesign.media_id;
+      delete cleanDesign.rules;
       if (cleanDesign.winner) delete cleanDesign.winner.media_id;
       if (cleanDesign.podium) delete cleanDesign.podium.media_id;
       presets[kind][name] = cleanDesign;
@@ -713,6 +724,66 @@ export async function POST(request) {
       if (presets[kind]) delete presets[kind][name];
       await setMeta('studio_presets', presets);
       return jsonRes(request, { ok: true, presets, msg: `Deleted preset "${name}".` });
+    }
+
+    if (action === 'studio_giveaway_mod_get') {
+      const details = await getGiveawayModDetails(guildId, String(body.id || '').trim());
+      return jsonRes(request, { ok: true, details });
+    }
+
+    if (action === 'studio_giveaway_mod_op') {
+      const res = await moderateGiveaway({
+        guildId,
+        gwId: String(body.id || '').trim(),
+        op: String(body.op || '').trim(),
+        userId: String(body.userId || '').trim(),
+        origin,
+      });
+      return jsonRes(request, { ok: true, msg: res.msg, details: res.details });
+    }
+
+    if (action === 'studio_event_mod_get') {
+      const details = await getEventModDetails(guildId, String(body.id || '').trim());
+      return jsonRes(request, { ok: true, details });
+    }
+
+    if (action === 'studio_event_mod_op') {
+      const res = await moderateEvent({
+        guildId,
+        evId: String(body.id || '').trim(),
+        op: String(body.op || '').trim(),
+        userId: String(body.userId || '').trim(),
+        entryId: String(body.entryId || '').trim(),
+        actorId,
+        origin,
+      });
+      return jsonRes(request, { ok: true, msg: res.msg, details: res.details });
+    }
+
+    if (action === 'studio_save_comm_settings') {
+      const saved = await saveCommunitySettings(body.settings || {});
+      return jsonRes(request, { ok: true, communitySettings: saved, msg: 'Saved server permissions & safety settings!' });
+    }
+
+    if (action === 'studio_global_ban') {
+      const targetId = String(body.userId || '').match(/\d{15,22}/)?.[0] || '';
+      if (!targetId) return jsonRes(request, { ok: false, error: 'Valid Discord User ID required.' }, 400);
+      const cur = await getCommunitySettings(true);
+      const bans = { ...(cur.global_bans || {}) };
+      if (body.op === 'remove') {
+        delete bans[targetId];
+        const saved = await saveCommunitySettings({ global_bans: bans });
+        return jsonRes(request, { ok: true, communitySettings: saved, msg: `Unbanned ${targetId} from Giveaways & Events.` });
+      }
+      const scope = ['giveaways', 'events', 'both'].includes(body.scope) ? body.scope : 'both';
+      bans[targetId] = {
+        scope,
+        reason: String(body.reason || 'staff decision').trim().slice(0, 140),
+        by: actorName,
+        at: new Date().toISOString(),
+      };
+      const saved = await saveCommunitySettings({ global_bans: bans });
+      return jsonRes(request, { ok: true, communitySettings: saved, msg: `Banned ${targetId} from ${scope === 'both' ? 'Giveaways & Events' : scope}.` });
     }
 
     // ADMIN ONLY
