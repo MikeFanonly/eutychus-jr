@@ -3057,18 +3057,24 @@ export async function GET(request) {
   } else {
     return new Response('ok', { status: 200, headers: NO_CACHE });
   }
-  const guildId = searchParams.get('guild');
-  const url = guildId
-    ? `https://discord.com/api/v10/applications/${APP_ID}/guilds/${guildId}/commands`
-    : `https://discord.com/api/v10/applications/${APP_ID}/commands`;
-
-  const res = await fetch(url, {
-    method: 'PUT',
-    headers: { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify([...COMMANDS, ...COMMUNITY_COMMANDS]),
-  });
-  const data = await res.json();
-  return Response.json({ ok: res.ok, count: Array.isArray(data) ? data.length : 0, data });
+  const guildId = (searchParams.get('guild') || process.env.GUILD_ID || '').trim();
+  const base = `https://discord.com/api/v10/applications/${APP_ID}`;
+  const targetUrl = guildId ? `${base}/guilds/${guildId}/commands` : `${base}/commands`;
+  const staleUrl = guildId ? `${base}/commands` : (process.env.GUILD_ID ? `${base}/guilds/${process.env.GUILD_ID.trim()}/commands` : null);
+  const headers = { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json' };
+  const registered = await fetch(targetUrl, { method: 'PUT', headers, body: JSON.stringify([...COMMANDS, ...COMMUNITY_COMMANDS]) });
+  const registeredText = await registered.text();
+  let data = null;
+  try { data = registeredText ? JSON.parse(registeredText) : null; } catch {}
+  let cleared = null;
+  if (registered.ok && staleUrl) {
+    const cleanup = await fetch(staleUrl, { method: 'PUT', headers, body: '[]' });
+    const cleanupText = await cleanup.text();
+    let cleanupData = null;
+    try { cleanupData = cleanupText ? JSON.parse(cleanupText) : null; } catch {}
+    cleared = { ok: cleanup.ok, status: cleanup.status, data: cleanupData };
+  }
+  return Response.json({ ok: registered.ok && (!cleared || cleared.ok), scope: guildId ? 'guild' : 'global', count: Array.isArray(data) ? data.length : 0, data, stale_scope_cleared: cleared });
 }
 
 // ===== MAIN INTERACTION ROUTER =====
