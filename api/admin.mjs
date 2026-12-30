@@ -1,7 +1,22 @@
 // Staff Control Panel API for Eutychus Jr. v14 (Audited)
 // Discord OAuth2 + live role verification, CORS for mikes-fanclub GitHub Pages, and emoji sync.
 
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
+import {
+  createGiveawayFromStudio,
+  updateGiveawayFromStudio,
+  finishGiveaway,
+  rerollGiveaway,
+  markGiveawayPaid,
+  cancelGiveaway,
+  createEventFromStudio,
+  updateEventFromStudio,
+  advanceEventPhase,
+  cancelEvent,
+  createReminderFromStudio,
+  updateReminderFromStudio,
+  fireReminderNow,
+} from '../lib/community.mjs';
 
 const APP_ID = process.env.JR_APP_ID || '';
 const CLIENT_SECRET = process.env.DISCORD_CLIENT_SECRET || '';
@@ -108,6 +123,35 @@ async function getGuildInfo() {
     try { return (BigInt(r.permissions || '0') & 8n) !== 0n; } catch { return false; }
   }).map((r) => r.id));
   return memSet('guild_info', { ownerId: g.owner_id, adminBitRoles }, 300_000);
+}
+
+async function getGuildStructure() {
+  const hit = memGet('guild_struct');
+  if (hit) return hit;
+  try {
+    const [chRes, rRes] = await Promise.all([
+      fetch(`https://discord.com/api/v10/guilds/${DEFAULT_GUILD}/channels`, { headers: { Authorization: `Bot ${BOT_TOKEN}` }, signal: AbortSignal.timeout(3500) }),
+      fetch(`https://discord.com/api/v10/guilds/${DEFAULT_GUILD}/roles`, { headers: { Authorization: `Bot ${BOT_TOKEN}` }, signal: AbortSignal.timeout(3500) }),
+    ]);
+    const rawCh = chRes.ok ? await chRes.json() : [];
+    const rawRoles = rRes.ok ? await rRes.json() : [];
+    const categories = (Array.isArray(rawCh) ? rawCh : [])
+      .filter((c) => c.type === 4)
+      .sort((a, b) => Number(a.position || 0) - Number(b.position || 0))
+      .map((c) => ({ id: c.id, name: c.name, position: Number(c.position || 0) }));
+    const catMap = Object.fromEntries(categories.map((c) => [c.id, c.name]));
+    const channels = (Array.isArray(rawCh) ? rawCh : [])
+      .filter((c) => c.type === 0 || c.type === 5)
+      .sort((a, b) => Number(a.position || 0) - Number(b.position || 0))
+      .map((c) => ({ id: c.id, name: c.name, type: c.type, parent_id: c.parent_id || '', parent_name: catMap[c.parent_id] || '' }));
+    const roles = (Array.isArray(rawRoles) ? rawRoles : [])
+      .filter((r) => r.id !== DEFAULT_GUILD && !r.managed)
+      .sort((a, b) => Number(b.position || 0) - Number(a.position || 0))
+      .map((r) => ({ id: r.id, name: r.name, color: r.color ? `#${(Number(r.color) & 0xffffff).toString(16).padStart(6, '0')}` : '#b8a389' }));
+    return memSet('guild_struct', { categories, channels, roles }, 45_000);
+  } catch {
+    return { categories: [], channels: [], roles: [] };
+  }
 }
 
 async function resolveStaffRole(userId) {
@@ -297,7 +341,7 @@ export async function GET(request) {
   if (!auth) return jsonRes(request, { ok: false, error: 'not signed in or staff role removed' }, 401);
 
   try {
-    const [users, cases, settings, crown, shopItems, species, spawns, submissions, visionDiag] = await Promise.all([
+    const [users, cases, settings, crown, shopItems, species, spawns, submissions, visionDiag, guildStruct, giveaways, gwEntries, events, evEntries, reminders] = await Promise.all([
       sb('economy_users?select=user_id,username,wallet,vault,vault_cap,karma,bounty,burrow_level,total_catches,fastest_catch_ms,frozen,frozen_reason,bypass_cooldowns,pass_level,daily_earn_log,updated_at&order=wallet.desc&limit=100'),
       sb('mod_cases?select=*&order=created_at.desc&limit=40'),
       getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {}, catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null }),
@@ -307,7 +351,22 @@ export async function GET(request) {
       sb('rodent_spawns?select=*&order=spawned_at.desc&limit=20'),
       sb('rodent_submissions?select=id,user_id,username,species_id,species_name,note,status,reward_chips,reviewed_by,created_at,reviewed_at&order=created_at.desc&limit=50').catch(() => []),
       getMeta('vision_diag', null).catch(() => null),
+      getGuildStructure(),
+      sb(`giveaways?guild_id=eq.${encodeURIComponent(DEFAULT_GUILD)}&order=created_at.desc&limit=30`).catch(() => []),
+      sb('giveaway_entries?select=giveaway_id&limit=3000').catch(() => []),
+      sb(`server_events?guild_id=eq.${encodeURIComponent(DEFAULT_GUILD)}&order=created_at.desc&limit=30`).catch(() => []),
+      sb('event_entries?select=event_id,status&limit=2000').catch(() => []),
+      sb(`mod_reminders?guild_id=eq.${encodeURIComponent(DEFAULT_GUILD)}&order=fire_at.asc&limit=40`).catch(() => []),
     ]);
+
+    const gwCounts = {};
+    for (const e of (gwEntries || [])) gwCounts[e.giveaway_id] = (gwCounts[e.giveaway_id] || 0) + 1;
+    const evCounts = {};
+    for (const e of (evEntries || [])) {
+      if (!evCounts[e.event_id]) evCounts[e.event_id] = { approved: 0, pending: 0 };
+      if (e.status === 'approved') evCounts[e.event_id].approved++;
+      else if (e.status === 'pending') evCounts[e.event_id].pending++;
+    }
 
     const totalChips = (users || []).reduce((s, u) => s + Number(u.wallet || 0) + Number(u.vault || 0), 0);
     const totalCatches = (users || []).reduce((s, u) => s + Number(u.total_catches || 0), 0);
@@ -343,6 +402,12 @@ export async function GET(request) {
       species: auth.role === 'admin' ? (species || []) : [],
       spawns: auth.role === 'admin' ? (spawns || []) : [],
       submissions: submissions || [],
+      channels: guildStruct.channels || [],
+      categories: guildStruct.categories || [],
+      roles: guildStruct.roles || [],
+      giveaways: (giveaways || []).map((g) => ({ ...g, entry_count: gwCounts[g.id] || 0 })),
+      events: (events || []).map((e) => ({ ...e, entry_count: evCounts[e.id]?.approved || 0, pending_count: evCounts[e.id]?.pending || 0 })),
+      reminders: reminders || [],
       photoSources: {
         vision: Boolean((process.env.GEMINI_API_KEY || '').trim()),
         visionModel: (settings.vision_model || process.env.GEMINI_VISION_MODEL || 'gemini-helium').trim(),
@@ -475,8 +540,135 @@ export async function POST(request) {
       return jsonRes(request, { ok: true, msg: `Approved for ${sub.species_name}! Paid ${sub.username} +${reward} CC + 120 XP.` });
     }
 
+    // ===== COMMUNITY STUDIO (MOD + ADMIN) =====
+    if (action === 'upload_community_media') {
+      const dataUrl = String(body.image || '').trim();
+      const m = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
+      if (!m) return jsonRes(request, { ok: false, error: 'Invalid image format (PNG, JPG, WebP, or GIF only).' }, 400);
+      const mime = m[1] === 'image/jpg' ? 'image/jpeg' : m[1];
+      const rawBuf = Buffer.from(m[2], 'base64');
+      if (!rawBuf.length || rawBuf.length > 2_500_000) {
+        return jsonRes(request, { ok: false, error: 'Image too large after compression (max 2.5 MB).' }, 400);
+      }
+      let finalBuf = rawBuf;
+      let finalMime = mime;
+      if (mime !== 'image/gif') {
+        try {
+          const sharpMod = await import('sharp');
+          const sharp = sharpMod.default || sharpMod;
+          finalBuf = await sharp(rawBuf).rotate().resize(900, 900, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+          finalMime = 'image/jpeg';
+        } catch {}
+      }
+      const mediaId = randomBytes(5).toString('hex');
+      await sb('community_media', {
+        method: 'POST',
+        body: { id: mediaId, image_b64: finalBuf.toString('base64'), mime_type: finalMime, created_by: actorId },
+      });
+      return jsonRes(request, { ok: true, id: mediaId, url: `${origin}/api/poster?type=media&id=${mediaId}` });
+    }
+
+    if (action === 'studio_giveaway_create') {
+      const gw = await createGiveawayFromStudio({ guildId, creatorId: actorId, origin, payload: body.payload || {} });
+      return jsonRes(request, { ok: true, giveaway: gw, msg: `Launched giveaway "${gw.title}" (${gw.id})!` });
+    }
+
+    if (action === 'studio_giveaway_update') {
+      const gw = await updateGiveawayFromStudio({ guildId, id: String(body.id || '').trim(), origin, payload: body.payload || {} });
+      return jsonRes(request, { ok: true, giveaway: gw, msg: `Updated live giveaway "${gw.title}"!` });
+    }
+
+    if (action === 'studio_giveaway_end') {
+      const rows = await sb(`giveaways?id=eq.${encodeURIComponent(String(body.id || '').trim())}&guild_id=eq.${encodeURIComponent(guildId)}&select=*`);
+      const g = rows && rows[0];
+      if (!g) return jsonRes(request, { ok: false, error: 'Giveaway not found' }, 404);
+      if (g.status !== 'active') return jsonRes(request, { ok: false, error: `Already ${g.status}` }, 400);
+      await finishGiveaway(g, origin);
+      return jsonRes(request, { ok: true, msg: `Ended "${g.title}" & posted Winner Celebration Card!` });
+    }
+
+    if (action === 'studio_giveaway_reroll') {
+      const res = await rerollGiveaway(guildId, String(body.id || '').trim(), Number(body.count || 1), origin);
+      return jsonRes(request, { ok: true, winners: res.winners, msg: `Rerolled ${res.winners.length} winner(s) & posted new Winner Card!` });
+    }
+
+    if (action === 'studio_giveaway_paid') {
+      const g = await markGiveawayPaid(guildId, String(body.id || '').trim(), actorId, origin);
+      return jsonRes(request, { ok: true, msg: `Marked "${g.title}" as paid!` });
+    }
+
+    if (action === 'studio_giveaway_cancel') {
+      const g = await cancelGiveaway(guildId, String(body.id || '').trim(), origin);
+      return jsonRes(request, { ok: true, msg: `Cancelled giveaway "${g.title}".` });
+    }
+
+    if (action === 'studio_event_create') {
+      _mem.delete('guild_struct');
+      const res = await createEventFromStudio({ guildId, creatorId: actorId, creatorName: actorName, origin, payload: body.payload || {} });
+      const warnTxt = res.warnings?.length ? ` (note: ${res.warnings.join('; ')})` : '';
+      return jsonRes(request, { ok: true, event: res.event, msg: `Published "${res.event.title}" (${res.event.id})!${warnTxt}` });
+    }
+
+    if (action === 'studio_event_update') {
+      const ev = await updateEventFromStudio({ guildId, id: String(body.id || '').trim(), origin, payload: body.payload || {} });
+      return jsonRes(request, { ok: true, event: ev, msg: `Updated live event "${ev.title}"!` });
+    }
+
+    if (action === 'studio_event_advance') {
+      const rows = await sb(`server_events?id=eq.${encodeURIComponent(String(body.id || '').trim())}&guild_id=eq.${encodeURIComponent(guildId)}&select=*`);
+      const ev = rows && rows[0];
+      if (!ev) return jsonRes(request, { ok: false, error: 'Event not found' }, 404);
+      const res = await advanceEventPhase(ev, origin);
+      return jsonRes(request, { ok: true, msg: res.msg });
+    }
+
+    if (action === 'studio_event_cancel') {
+      _mem.delete('guild_struct');
+      const res = await cancelEvent(guildId, String(body.id || '').trim(), { deleteChannels: body.deleteChannels !== false, origin });
+      return jsonRes(request, {
+        ok: true,
+        msg: `Cancelled "${res.event.title}"${res.deletedCount ? ` & deleted ${res.deletedCount} channel(s)/category` : ''}.`,
+      });
+    }
+
+    if (action === 'studio_reminder_create') {
+      const rem = await createReminderFromStudio({ guildId, creatorId: actorId, payload: body.payload || {} });
+      return jsonRes(request, { ok: true, reminder: rem, msg: `Scheduled reminder (${rem.id})!` });
+    }
+
+    if (action === 'studio_reminder_update') {
+      const rem = await updateReminderFromStudio({ guildId, id: String(body.id || '').trim(), payload: body.payload || {} });
+      return jsonRes(request, { ok: true, reminder: rem, msg: `Updated reminder (${rem.id})!` });
+    }
+
+    if (action === 'studio_reminder_cancel') {
+      const id = String(body.id || '').trim();
+      const locked = await sb(`mod_reminders?id=eq.${encodeURIComponent(id)}&guild_id=eq.${encodeURIComponent(guildId)}&status=eq.pending`, {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: { status: 'cancelled' },
+      });
+      if (!locked || !locked.length) return jsonRes(request, { ok: false, error: 'Pending reminder not found' }, 404);
+      return jsonRes(request, { ok: true, msg: `Cancelled reminder (${id}).` });
+    }
+
+    if (action === 'studio_reminder_send_now') {
+      const id = String(body.id || '').trim();
+      const rows = await sb(`mod_reminders?id=eq.${encodeURIComponent(id)}&guild_id=eq.${encodeURIComponent(guildId)}&status=eq.pending&select=*`);
+      const r = rows && rows[0];
+      if (!r) return jsonRes(request, { ok: false, error: 'Pending reminder not found' }, 404);
+      const ok = await fireReminderNow(r);
+      return jsonRes(request, { ok, msg: ok ? 'Reminder posted to Discord!' : 'Failed to post reminder.' });
+    }
+
     // ADMIN ONLY
     if (role !== 'admin') return jsonRes(request, { ok: false, error: 'admin role required' }, 403);
+    if (action === 'sync_commands') {
+      const r = await fetch(`${origin}/api/jr?register=${encodeURIComponent(SETUP_SECRET)}&guild=${encodeURIComponent(guildId)}`);
+      const j = await r.json().catch(() => ({ ok: false }));
+      if (!r.ok || !j.ok) return jsonRes(request, { ok: false, error: j.error || `Discord ${r.status}` }, 400);
+      return jsonRes(request, { ok: true, msg: `Synced ${j.count} slash commands (duplicates cleared)!` });
+    }
 
     if (action === 'toggle_bypass') {
       if (!uid) return jsonRes(request, { ok: false, error: 'missing userId' }, 400);
