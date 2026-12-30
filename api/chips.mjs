@@ -2042,6 +2042,150 @@ async function renderPhotoFx(sp) {
   }
 }
 
+
+// ===== 18. COMMUNITY FOIL BANNERS (Giveaways, Events, Contest Podium, Festival Stamps) =====
+async function renderCachedPng(svg) {
+  try {
+    const [sharpMod, fonts] = await Promise.all([import('sharp'), loadFonts()]);
+    const sharp = sharpMod.default || sharpMod;
+    const png = await sharp(Buffer.from(applyTypography(svg, fonts))).png({ compressionLevel: 8 }).toBuffer();
+    return new Response(png, {
+      status: 200,
+      headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600, s-maxage=86400' },
+    });
+  } catch {
+    return new Response(svg, { status: 200, headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=300' } });
+  }
+}
+
+function safeHex(raw, fallback = '#ffb703') {
+  const s = String(raw || '').trim().replace(/^#/, '');
+  return /^[0-9a-f]{6}$/i.test(s) ? `#${s}` : fallback;
+}
+
+function buildGiveawayBannerSvg(sp) {
+  const W = 700, H = 228;
+  const title = (sp.get('t') || 'GIVEAWAY').slice(0, 32);
+  const prize = (sp.get('r') || 'PRIZE TBA').slice(0, 38);
+  const winners = Math.max(1, Number(sp.get('w') || 1));
+  const status = (sp.get('st') || 'live').toLowerCase();
+  const mystery = sp.get('m') === '1' && status === 'live';
+  const accent = status === 'ended' ? '#34d399' : status === 'cancelled' ? '#f43f5e' : safeHex(sp.get('c'), '#ffb703');
+  const tag = status === 'ended' ? 'GIVEAWAY ENDED' : status === 'cancelled' ? 'GIVEAWAY CANCELLED' : mystery ? 'MYSTERY GIVEAWAY' : 'SERVER GIVEAWAY';
+  const emblem = mystery ? diamond3D(106, 128, 1.38) : status === 'ended' ? crown3D(106, 128, 1.42) : cheese3D(106, 130, 1.42);
+  const shownPrize = mystery ? 'HIDDEN UNTIL TIMER ENDS' : prize.toUpperCase();
+  const sub = status === 'ended'
+    ? `${winners} WINNER${winners > 1 ? 'S' : ''} DRAWN`
+    : `${winners} WINNER${winners > 1 ? 'S' : ''}  |  TAP ENTER BELOW`;
+
+  return foilDarkFrame(W, H, tag, accent, `
+    <circle cx="106" cy="128" r="56" fill="#17110b" stroke="${accent}" stroke-width="3"/>
+    ${emblem}
+    <text x="194" y="96" fill="#fff8eb" font-size="30" font-weight="800" data-shadow="1">${esc(title)}</text>
+    <text x="194" y="138" fill="${accent}" font-size="21" font-weight="800">${esc(shownPrize)}</text>
+    <rect x="194" y="156" width="${Math.min(460, Math.max(190, sub.length * 9.2 + 32))}" height="28" rx="14" fill="#1b140d" stroke="${accent}" stroke-opacity="0.6" stroke-width="1.4"/>
+    <text x="210" y="175" fill="#e6d4b5" font-size="12.5" font-weight="800">${esc(sub)}</text>
+  `, 2, 8);
+}
+
+function buildEventBannerSvg(sp) {
+  const W = 700, H = 228;
+  const mode = (sp.get('m') || 'contest').toLowerCase();
+  const title = (sp.get('t') || 'SERVER EVENT').slice(0, 32);
+  const sub = (sp.get('s') || '').slice(0, 44);
+  const phase = (sp.get('ph') || 'open').toUpperCase().slice(0, 18);
+
+  if (mode === 'festival') {
+    const accent = safeHex(sp.get('c'), '#d97706');
+    const goal = (sp.get('g') || 'COLLECT FESTIVAL STAMPS').slice(0, 38);
+    return foilBrightFrame(W, H, `FESTIVAL  |  ${phase}`, accent, `
+      <circle cx="106" cy="128" r="56" fill="#fffcf5" stroke="${accent}" stroke-width="3.2"/>
+      ${mouse3D(94, 134, 1.18, true)}
+      ${cheese3D(128, 146, 0.72)}
+      <text x="194" y="98" fill="#1a1006" font-size="30" font-weight="800">${esc(title)}</text>
+      <text x="194" y="138" fill="${accent}" font-size="19" font-weight="800">${esc(sub || goal)}</text>
+      <rect x="194" y="156" width="${Math.min(460, Math.max(190, goal.length * 9 + 34))}" height="28" rx="14" fill="#23160a" stroke="url(#gGold)" stroke-width="1.3"/>
+      <text x="210" y="175" fill="#ffe066" font-size="12" font-weight="800">${esc(goal.toUpperCase())}</text>
+    `, 2, 8);
+  }
+
+  if (mode === 'live') {
+    const accent = safeHex(sp.get('c'), '#38bdf8');
+    const loc = (sp.get('loc') || 'SERVER EVENT').slice(0, 38);
+    return foilDarkFrame(W, H, `LIVE EVENT  |  ${phase}`, accent, `
+      <circle cx="106" cy="128" r="56" fill="#17110b" stroke="${accent}" stroke-width="3"/>
+      ${diamond3D(106, 128, 1.38)}
+      <text x="194" y="98" fill="#fff8eb" font-size="30" font-weight="800" data-shadow="1">${esc(title)}</text>
+      <text x="194" y="138" fill="${accent}" font-size="20" font-weight="800">${esc(loc.toUpperCase())}</text>
+      <text x="194" y="176" fill="#c8b39a" font-size="14" font-weight="700">${esc(sub || 'TAP GOING OR MAYBE BELOW TO RSVP')}</text>
+    `, 2, 8);
+  }
+
+  const accent = safeHex(sp.get('c'), '#c084fc');
+  return foilDarkFrame(W, H, `CONTEST  |  ${phase}`, accent, `
+    <circle cx="106" cy="128" r="56" fill="#17110b" stroke="${accent}" stroke-width="3"/>
+    ${crown3D(106, 128, 1.38)}
+    <text x="194" y="98" fill="#fff8eb" font-size="30" font-weight="800" data-shadow="1">${esc(title)}</text>
+    <text x="194" y="138" fill="#ffe066" font-size="19.5" font-weight="800">${esc((sub || 'SUBMIT YOUR ENTRY TO COMPETE').toUpperCase())}</text>
+    <text x="194" y="176" fill="#c8b39a" font-size="13.5" font-weight="700">ANONYMOUS GALLERY  |  COMMUNITY &amp; STAFF JUDGING</text>
+  `, 2, 8);
+}
+
+function buildPodiumSvg(sp) {
+  const W = 700, H = 310;
+  const title = (sp.get('t') || 'CONTEST RESULTS').slice(0, 32);
+  const parseSlot = (raw) => {
+    const [nm = '', sc = ''] = String(raw || '').split('|');
+    return { name: nm.slice(0, 15), score: sc.slice(0, 14) };
+  };
+  const p1 = parseSlot(sp.get('p1'));
+  const p2 = parseSlot(sp.get('p2'));
+  const p3 = parseSlot(sp.get('p3'));
+
+  const drawStep = (x, y, w, h, rank, col, slot, hasCrown) => `
+    ${hasCrown ? crown3D(x + w / 2, y - 52, 0.95) : ''}
+    <text x="${x + w / 2}" y="${y - 24}" text-anchor="middle" fill="#fff8eb" font-size="16" font-weight="800" data-shadow="1">${esc(slot.name || '-')}</text>
+    <text x="${x + w / 2}" y="${y - 7}" text-anchor="middle" fill="${col}" font-size="12" font-weight="800">${esc(slot.score)}</text>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="#17110b" stroke="${col}" stroke-width="2.8"/>
+    <rect x="${x + 4}" y="${y + 4}" width="${w - 8}" height="10" rx="5" fill="${col}" opacity="0.28"/>
+    <text x="${x + w / 2}" y="${y + h / 2 + 12}" text-anchor="middle" fill="${col}" font-size="30" font-weight="800">${rank}</text>
+  `;
+
+  return foilDarkFrame(W, H, `PODIUM  |  ${title.toUpperCase()}`, '#ffb703', `
+    ${drawStep(46, 178, 186, 102, '2ND', '#e2e8f0', p2, false)}
+    ${drawStep(257, 140, 186, 140, '1ST', '#ffe066', p1, true)}
+    ${drawStep(468, 198, 186, 82, '3RD', '#fb923c', p3, false)}
+  `, 2, 8);
+}
+
+function buildStampCardSvg(sp) {
+  const W = 680, H = 264;
+  const title = (sp.get('t') || 'FESTIVAL PASS').slice(0, 28);
+  const uname = (sp.get('u') || 'MEMBER').slice(0, 18);
+  const count = Math.max(0, Number(sp.get('c') || 0));
+  const needed = Math.max(1, Math.min(10, Number(sp.get('n') || 3)));
+  const done = count >= needed;
+  const accent = done ? '#15803d' : '#d97706';
+
+  const slots = Math.min(needed, 6);
+  const gap = Math.min(92, Math.floor(580 / Math.max(1, slots)));
+  const startX = Math.round((W - (slots - 1) * gap) / 2);
+  const seals = Array.from({ length: slots }, (_, i) => {
+    const cx = startX + i * gap;
+    const got = i < count;
+    return `
+      <circle cx="${cx}" cy="112" r="30" fill="${got ? '#fffcf5' : '#efdcb6'}" stroke="${got ? '#d97706' : '#bfa06b'}" stroke-width="${got ? 3.2 : 2}" ${got ? '' : 'stroke-dasharray="5 4"'}/>
+      ${got ? cheese3D(cx, 113, 0.78) : `<text x="${cx}" y="119" text-anchor="middle" fill="#8a6b43" font-size="18" font-weight="800">${i + 1}</text>`}
+    `;
+  }).join('');
+
+  return foilBrightFrame(W, H, `${title.toUpperCase()}  |  ${uname.toUpperCase()}`, accent, `
+    ${seals}
+    <text x="36" y="176" fill="#1a1006" font-size="15.5" font-weight="800">STAMP PROGRESS (${count} / ${needed})${done ? '  -  COMPLETE!' : ''}</text>
+    ${mouseProgressBar(36, 192, 552, count / needed, 2)}
+  `, 2, 8);
+}
+
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const anim = (searchParams.get('anim') || '').toLowerCase();
@@ -2080,6 +2224,10 @@ export async function GET(request) {
   if (anim === 'quiz') return renderPng(buildQuizSvg(searchParams));
   if (anim === 'crate') return renderPng(buildCrateSvg(searchParams));
   if (anim === 'wrappedxp') return renderPng(buildWrappedXpSvg(searchParams));
+  if (anim === 'gwcard') return renderCachedPng(buildGiveawayBannerSvg(searchParams));
+  if (anim === 'evcard') return renderCachedPng(buildEventBannerSvg(searchParams));
+  if (anim === 'podium') return renderCachedPng(buildPodiumSvg(searchParams));
+  if (anim === 'stamps') return renderCachedPng(buildStampCardSvg(searchParams));
 
   const rawView = (searchParams.get('view') || 'wallet').toLowerCase();
   const view = ['wallet', 'board', 'market', 'rankings'].includes(rawView) ? rawView : 'wallet';
