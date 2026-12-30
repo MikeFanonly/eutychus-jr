@@ -16,6 +16,8 @@ import {
   createReminderFromStudio,
   updateReminderFromStudio,
   fireReminderNow,
+  deleteCommunityRecord,
+  purgeOldCommunityStorage,
 } from '../lib/community.mjs';
 
 const APP_ID = process.env.JR_APP_ID || '';
@@ -341,7 +343,7 @@ export async function GET(request) {
   if (!auth) return jsonRes(request, { ok: false, error: 'not signed in or staff role removed' }, 401);
 
   try {
-    const [users, cases, settings, crown, shopItems, species, spawns, submissions, visionDiag, guildStruct, giveaways, gwEntries, events, evEntries, reminders] = await Promise.all([
+    const [users, cases, settings, crown, shopItems, species, spawns, submissions, visionDiag, guildStruct, giveaways, gwEntries, events, evEntries, reminders, studioPresets, mediaRows] = await Promise.all([
       sb('economy_users?select=user_id,username,wallet,vault,vault_cap,karma,bounty,burrow_level,total_catches,fastest_catch_ms,frozen,frozen_reason,bypass_cooldowns,pass_level,daily_earn_log,updated_at&order=wallet.desc&limit=100'),
       sb('mod_cases?select=*&order=created_at.desc&limit=40'),
       getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {}, catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null }),
@@ -357,6 +359,8 @@ export async function GET(request) {
       sb(`server_events?guild_id=eq.${encodeURIComponent(DEFAULT_GUILD)}&order=created_at.desc&limit=30`).catch(() => []),
       sb('event_entries?select=event_id,status&limit=2000').catch(() => []),
       sb(`mod_reminders?guild_id=eq.${encodeURIComponent(DEFAULT_GUILD)}&order=fire_at.asc&limit=40`).catch(() => []),
+      getMeta('studio_presets', { giveaway: {}, event: {} }).catch(() => ({ giveaway: {}, event: {} })),
+      sb('community_media?select=id,image_b64,created_at&limit=200').catch(() => []),
     ]);
 
     const gwCounts = {};
@@ -408,6 +412,14 @@ export async function GET(request) {
       giveaways: (giveaways || []).map((g) => ({ ...g, entry_count: gwCounts[g.id] || 0 })),
       events: (events || []).map((e) => ({ ...e, entry_count: evCounts[e.id]?.approved || 0, pending_count: evCounts[e.id]?.pending || 0 })),
       reminders: reminders || [],
+      studioPresets: studioPresets || { giveaway: {}, event: {} },
+      storageStats: {
+        mediaCount: (mediaRows || []).length,
+        mediaKb: Math.round((mediaRows || []).reduce((s, m) => s + String(m.image_b64 || '').length * 0.75, 0) / 1024),
+        finishedGiveaways: (giveaways || []).filter((g) => g.status !== 'active').length,
+        finishedEvents: (events || []).filter((e) => e.status !== 'active').length,
+        finishedReminders: (reminders || []).filter((r) => r.status !== 'pending').length,
+      },
       photoSources: {
         vision: Boolean((process.env.GEMINI_API_KEY || '').trim()),
         visionModel: (settings.vision_model || process.env.GEMINI_VISION_MODEL || 'gemini-helium').trim(),
@@ -659,6 +671,48 @@ export async function POST(request) {
       if (!r) return jsonRes(request, { ok: false, error: 'Pending reminder not found' }, 404);
       const ok = await fireReminderNow(r);
       return jsonRes(request, { ok, msg: ok ? 'Reminder posted to Discord!' : 'Failed to post reminder.' });
+    }
+
+    if (action === 'studio_delete_record') {
+      const res = await deleteCommunityRecord(guildId, String(body.kind || ''), String(body.id || ''));
+      return jsonRes(request, { ok: true, msg: res.msg });
+    }
+
+    if (action === 'studio_purge_storage') {
+      const rep = await purgeOldCommunityStorage({
+        maxAgeDays: Number(body.maxAgeDays ?? 7),
+        purgeFinishedLogs: Boolean(body.purgeFinishedLogs),
+      });
+      return jsonRes(request, {
+        ok: true,
+        report: rep,
+        msg: `Cleaned ${rep.mediaDeleted} image(s), ${rep.draftsDeleted} draft(s), ${rep.remindersDeleted} old reminder(s)${rep.logsDeleted ? `, ${rep.logsDeleted} finished log(s)` : ''}!`,
+      });
+    }
+
+    if (action === 'studio_save_preset') {
+      const kind = body.kind === 'event' ? 'event' : 'giveaway';
+      const name = String(body.name || '').trim().slice(0, 32);
+      if (!name) return jsonRes(request, { ok: false, error: 'Preset name required' }, 400);
+      const presets = await getMeta('studio_presets', { giveaway: {}, event: {} });
+      presets[kind] = presets[kind] && typeof presets[kind] === 'object' ? presets[kind] : {};
+      // Store design without transient media_id so presets stay lightweight & reusable
+      const cleanDesign = JSON.parse(JSON.stringify(body.design || {}));
+      delete cleanDesign.media_id;
+      if (cleanDesign.winner) delete cleanDesign.winner.media_id;
+      if (cleanDesign.podium) delete cleanDesign.podium.media_id;
+      presets[kind][name] = cleanDesign;
+      await setMeta('studio_presets', presets);
+      return jsonRes(request, { ok: true, presets, msg: `Saved preset "${name}"!` });
+    }
+
+    if (action === 'studio_delete_preset') {
+      const kind = body.kind === 'event' ? 'event' : 'giveaway';
+      const name = String(body.name || '').trim();
+      const presets = await getMeta('studio_presets', { giveaway: {}, event: {} });
+      if (presets[kind]) delete presets[kind][name];
+      await setMeta('studio_presets', presets);
+      return jsonRes(request, { ok: true, presets, msg: `Deleted preset "${name}".` });
     }
 
     // ADMIN ONLY
