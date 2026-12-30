@@ -3,327 +3,655 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Eutychus Jr. | Mike's Fanclub Panel</title>
-  <link rel="icon" href="https://mikefanonly.github.io/mikes-fanclub/pfp.jpg" type="image/jpeg" />
+  <title>Mike's Fanclub | Staff Tools</title>
+  <link rel="icon" href="pfp.jpg" type="image/jpeg" />
   <style>
     :root {
       --bg: #110d09;
-      --bg-2: #1a140e;
-      --surface: rgba(31, 24, 17, 0.94);
-      --surface-solid: #201811;
-      --surface-hover: #2b2016;
-      --border: rgba(255, 198, 73, 0.20);
-      --border-bright: rgba(255, 198, 73, 0.56);
+      --bg-2: #19130d;
+      --panel: #1f1710;
+      --line: rgba(255, 198, 73, 0.22);
       --text: #fff8eb;
-      --muted: #bfa98e;
-      --cheddar: #ffb703;
-      --cheddar-light: #ffe066;
-      --cheddar-deep: #fb8500;
+      --muted: #b8a389;
+      --gold: #ffb703;
+      --gold-hi: #ffe066;
       --green: #34d399;
       --red: #f43f5e;
       --blue: #38bdf8;
-      --purple: #c084fc;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background-color: var(--bg);
-      background-image:
-        radial-gradient(ellipse 80% 45% at 20% 0%, rgba(255, 183, 3, 0.16), transparent),
-        radial-gradient(ellipse 60% 40% at 85% 15%, rgba(251, 133, 0, 0.11), transparent),
-        radial-gradient(circle at 22px 22px, rgba(255, 183, 3, 0.04) 4px, transparent 4.5px),
-        radial-gradient(circle at 64px 54px, rgba(255, 183, 3, 0.025) 7px, transparent 7.5px);
-      background-size: 100% 100%, 100% 100%, 92px 92px, 92px 92px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
       color: var(--text);
       font-size: 14px;
-      line-height: 1.45;
+      line-height: 1.5;
       min-height: 100vh;
-      padding-bottom: 48px;
+      padding-bottom: 50px;
     }
 
-    /* Role gating: cleanly separated from tab visibility! */
     body.role-mod .admin-only { display: none !important; }
-    .tab-panel { display: none; }
-    .tab-panel.active { display: block; animation: fadeIn 0.2s ease; }
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    .pane { display: none; }
+    .pane.on { display: block; }
+    .hide { display: none !important; }
 
-    .hidden { display: none !important; }
-
-    .wrap { max-width: 960px; margin: 0 auto; padding: 14px; }
-
-    /* Navbar */
-    .top {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      background: var(--surface); border: 1.5px solid var(--border); border-radius: 18px;
-      padding: 11px 14px; margin-bottom: 14px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    .bar {
+      position: sticky; top: 0; z-index: 20;
+      background: rgba(17, 13, 9, 0.94);
+      border-bottom: 1px solid var(--line);
     }
-    .brand-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .brand-pfp {
-      width: 36px; height: 36px; border-radius: 10px; object-fit: cover;
-      border: 2px solid var(--cheddar); flex-shrink: 0; background: var(--bg-2);
+    .bar-in {
+      max-width: 900px; margin: 0 auto; padding: 10px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
     }
-    .brand-title { font-size: 17px; font-weight: 900; color: var(--cheddar-light); line-height: 1.1; }
-    .brand-sub { font-size: 11px; color: var(--muted); font-weight: 700; }
+    .bar-left { display: flex; align-items: center; gap: 9px; }
+    .bar-left img { width: 30px; height: 30px; border-radius: 6px; object-fit: cover; border: 1.5px solid var(--gold); }
+    .bar-left b { color: var(--gold-hi); font-size: 15px; }
+    .role-txt { font-size: 11px; font-weight: 700; color: var(--gold); text-transform: uppercase; margin-left: 6px; }
+    .role-txt.mod { color: var(--blue); }
 
-    .pill {
-      display: inline-flex; align-items: center; gap: 4px;
-      padding: 3px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 850;
-      text-transform: uppercase; letter-spacing: 0.04em;
-      background: rgba(255, 183, 3, 0.16); color: var(--cheddar-light);
-      border: 1px solid rgba(255, 183, 3, 0.45); white-space: nowrap;
-    }
-    .pill.mod { background: rgba(56, 189, 248, 0.14); color: var(--blue); border-color: rgba(56, 189, 248, 0.45); }
-    .pill.red { background: rgba(244, 63, 94, 0.15); color: #fda4af; border-color: rgba(244, 63, 94, 0.45); }
-    .pill.green { background: rgba(52, 211, 153, 0.14); color: var(--green); border-color: rgba(52, 211, 153, 0.45); }
-    .pill.purple { background: rgba(192, 132, 252, 0.15); color: var(--purple); border-color: rgba(192, 132, 252, 0.45); }
+    .wrap { max-width: 900px; margin: 0 auto; padding: 16px 14px; }
 
-    /* Tabs */
-    .tabs {
-      display: flex; gap: 6px; overflow-x: auto; padding: 5px; margin-bottom: 14px;
-      background: var(--surface); border: 1px solid var(--border); border-radius: 15px;
-      scrollbar-width: none;
+    .nav {
+      display: flex; gap: 4px; flex-wrap: wrap;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 10px; margin-bottom: 16px;
     }
-    .tabs::-webkit-scrollbar { display: none; }
-    .tab {
+    .nav button {
       background: transparent; color: var(--muted); border: 1px solid transparent;
-      border-radius: 11px; padding: 8px 13px; font-weight: 800; font-size: 13px;
-      cursor: pointer; white-space: nowrap; transition: all 0.15s ease;
+      padding: 6px 11px; border-radius: 6px; font-weight: 700; font-size: 13px; cursor: pointer;
     }
-    .tab:hover { color: var(--cheddar-light); background: rgba(255, 183, 3, 0.08); }
-    .tab.active {
-      background: linear-gradient(135deg, var(--cheddar), var(--cheddar-deep));
-      color: #1c1205; box-shadow: 0 4px 14px rgba(255, 183, 3, 0.28);
-    }
+    .nav button:hover { color: var(--text); }
+    .nav button.on { background: var(--gold); color: #1c1205; }
 
-    /* Cards & Section Headers with ? help button */
-    .card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
-      padding: 15px; margin-bottom: 14px;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+    .box {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 14px;
     }
-    .sec-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      margin-bottom: 11px;
-    }
-    .sec-title {
-      font-size: 12px; font-weight: 900; text-transform: uppercase;
-      letter-spacing: 0.06em; color: var(--cheddar-light);
-    }
-    .help-btn {
-      width: 24px; height: 24px; border-radius: 50%; padding: 0;
-      display: inline-flex; align-items: center; justify-content: center;
-      background: rgba(255, 183, 3, 0.14); color: var(--cheddar-light);
-      border: 1px solid rgba(255, 183, 3, 0.45); font-size: 12px; font-weight: 900;
-      cursor: pointer; flex-shrink: 0;
-    }
-    .help-btn:hover, .help-btn.open { background: var(--cheddar); color: #1c1205; }
-    .help-box {
-      display: none; margin-bottom: 12px; padding: 10px 12px; border-radius: 12px;
-      background: rgba(255, 183, 3, 0.08); border: 1px solid rgba(255, 183, 3, 0.34);
-      color: #f3e4cc; font-size: 12.5px; line-height: 1.5;
-    }
-    .help-box.open { display: block; animation: fadeIn 0.18s ease; }
-    .help-box b { color: var(--cheddar-light); }
+    .box h3 { font-size: 14px; color: var(--gold-hi); margin-bottom: 4px; }
+    .note { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
 
-    /* Stats Grid */
-    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
-    @media (min-width: 640px) { .grid { grid-template-columns: repeat(4, 1fr); } }
-    .stat-card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
-      padding: 13px 14px;
-    }
-    .stat-label { font-size: 10.5px; color: var(--muted); text-transform: uppercase; font-weight: 850; letter-spacing: 0.05em; }
-    .stat-val { font-size: 21px; font-weight: 900; margin-top: 4px; color: var(--text); }
+    .nums { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 14px; }
+    @media (min-width: 620px) { .nums { grid-template-columns: repeat(4, 1fr); } }
+    .num-cell { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; }
+    .num-cell small { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    .num-cell strong { display: block; font-size: 20px; margin-top: 2px; }
 
-    /* Forms with proper Labels */
-    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 10px; }
-    .field { display: flex; flex-direction: column; gap: 4px; }
-    .field label {
-      font-size: 11px; font-weight: 800; color: var(--muted);
-      text-transform: uppercase; letter-spacing: 0.04em;
-    }
+    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 9px; margin-bottom: 10px; }
+    .fld label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 3px; font-weight: 600; }
     input, select, textarea {
       width: 100%; background: var(--bg-2); color: var(--text);
-      border: 1px solid var(--border); border-radius: 10px;
-      padding: 9px 11px; font-size: 13px; font-family: inherit; outline: none;
+      border: 1px solid var(--line); border-radius: 6px;
+      padding: 8px 10px; font-size: 13px; font-family: inherit; outline: none;
     }
-    input:focus, select:focus, textarea:focus {
-      border-color: var(--cheddar); box-shadow: 0 0 0 2px rgba(255, 183, 3, 0.18);
+    input:focus, select:focus, textarea:focus { border-color: var(--gold); }
+
+    button.btn {
+      background: var(--gold); color: #1c1205; border: none; border-radius: 6px;
+      padding: 8px 13px; font-weight: 700; font-size: 13px; cursor: pointer;
     }
+    button.btn.sec { background: #2c2116; color: var(--text); border: 1px solid var(--line); }
+    button.btn.red { background: var(--red); color: #fff; }
+    button.btn.green { background: var(--green); color: #052e16; }
+    button.btn.blue { background: var(--blue); color: #082f49; }
+    button.btn.dc { background: #5865F2; color: #fff; padding: 11px 16px; font-size: 14px; }
+    button.btn.sm { padding: 5px 9px; font-size: 12px; }
 
-    button {
-      background: linear-gradient(135deg, var(--cheddar), var(--cheddar-deep));
-      color: #1c1205; border: none; border-radius: 10px;
-      padding: 9px 14px; font-weight: 850; font-size: 13px; cursor: pointer;
-      transition: transform 0.12s ease, opacity 0.12s ease;
-    }
-    button:active { transform: scale(0.97); }
-    button.sec { background: rgba(255, 183, 3, 0.10); color: var(--cheddar-light); border: 1px solid var(--border); }
-    button.red { background: var(--red); color: #fff; }
-    button.green { background: var(--green); color: #052e16; }
-    button.sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btns { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
 
-    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-
-    /* Responsive List Cards (never cut off on mobile!) */
-    .item-list { display: flex; flex-direction: column; gap: 8px; }
-    .item-row {
+    .list { display: flex; flex-direction: column; }
+    .row {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-      background: rgba(17, 13, 9, 0.55); border: 1px solid var(--border); border-radius: 13px;
-      padding: 11px 12px;
+      padding: 10px 2px; border-bottom: 1px solid rgba(255, 198, 73, 0.12);
     }
-    .item-main { min-width: 160px; flex: 1; }
-    .item-name { font-weight: 850; font-size: 14px; color: var(--text); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .item-meta { font-size: 12px; color: var(--muted); margin-top: 3px; word-break: break-word; }
-    .item-nums { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; }
-    .item-nums span b { color: var(--cheddar-light); }
-    .item-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .row:last-child { border-bottom: none; }
+    .row-info { flex: 1; min-width: 170px; }
+    .row-info b { font-size: 14px; }
+    .row-sub { font-size: 12px; color: var(--muted); margin-top: 2px; word-break: break-word; }
 
-    .game-chip {
-      display: inline-flex; align-items: center; padding: 7px 11px; border-radius: 10px;
-      margin: 3px; cursor: pointer; border: 1px solid var(--border);
-      background: rgba(255, 183, 3, 0.08); color: var(--text); font-weight: 750; font-size: 12.5px;
-    }
-    .game-chip.off { opacity: 0.55; border-color: var(--red); color: #fda4af; background: rgba(244, 63, 94, 0.12); text-decoration: line-through; }
+    .tag { font-size: 11px; font-weight: 700; margin-left: 6px; }
+    .tag.ok { color: var(--green); }
+    .tag.bad { color: #fda4af; }
+    .tag.cd { color: var(--blue); }
 
-    /* Guide / Rules styling */
-    .guide-block {
-      background: rgba(17, 13, 9, 0.52); border: 1px solid var(--border); border-radius: 13px;
-      padding: 12px 14px; margin-bottom: 10px;
+    .gbtn {
+      display: inline-block; margin: 3px; padding: 6px 10px; border-radius: 6px;
+      background: #271d13; border: 1px solid var(--line); color: var(--text);
+      font-size: 12.5px; font-weight: 600; cursor: pointer;
     }
-    .guide-block h4 { color: var(--cheddar-light); font-size: 13px; font-weight: 900; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
-    .guide-block ul { padding-left: 18px; color: #f0e2ca; font-size: 13px; line-height: 1.6; }
-    .guide-block li { margin-bottom: 4px; }
-    .guide-block code { background: rgba(255, 183, 3, 0.15); color: var(--cheddar-light); padding: 1px 6px; border-radius: 5px; font-size: 12px; }
+    .gbtn.off { border-color: var(--red); color: #fda4af; text-decoration: line-through; opacity: 0.6; }
 
-    /* Login Card */
-    .login-box { max-width: 400px; margin: 9vh auto; text-align: center; }
-    .login-pfp {
-      width: 72px; height: 72px; border-radius: 20px; object-fit: cover;
-      border: 3px solid var(--cheddar); margin-bottom: 10px;
-      box-shadow: 0 0 24px rgba(255, 183, 3, 0.35);
-    }
-    .login-box .field { text-align: left; margin-bottom: 10px; }
+    .login { max-width: 380px; margin: 12vh auto; text-align: center; }
+    .login img { width: 64px; height: 64px; border-radius: 14px; border: 2px solid var(--gold); margin-bottom: 10px; }
+    .login h2 { color: var(--gold-hi); font-size: 19px; margin-bottom: 6px; }
+    .login p { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+
+    .rules-txt p { margin-bottom: 10px; color: #eadbc5; font-size: 13.5px; }
+    .rules-txt h4 { color: var(--gold-hi); font-size: 13px; margin: 14px 0 5px; }
 
     .toast {
-      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
-      background: #201811; border: 1.5px solid var(--cheddar); color: var(--cheddar-light);
-      padding: 10px 16px; border-radius: 999px; font-weight: 800; font-size: 13px;
-      display: none; z-index: 99; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65); max-width: 92vw;
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      background: #261c12; border: 1px solid var(--gold); color: var(--gold-hi);
+      padding: 8px 14px; border-radius: 6px; font-size: 13px; font-weight: 700;
+      display: none; z-index: 99; max-width: 92vw;
     }
-    .muted { color: var(--muted); font-size: 12px; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78);
+      display: flex; align-items: center; justify-content: center; padding: 14px; z-index: 90;
+    }
+    .modal-bg .box { width: 100%; max-width: 400px; margin: 0; }
+    code { font-family: monospace; color: var(--gold-hi); font-size: 12px; }
+  
+    /* ===== COMMUNITY STUDIO UI ===== */
+    .studio-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+    .preview-sticky {
+      background: #140e09;
+      border: 1.5px solid rgba(255, 198, 73, 0.42);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+    .preview-canvas-wrap {
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(0, 0, 0, 0.45);
+      border-radius: 10px; padding: 10px;
+      border: 1px solid rgba(255, 198, 73, 0.16);
+    }
+    .preview-canvas-wrap canvas {
+      max-width: 100%; max-height: 290px; height: auto;
+      border-radius: 10px; display: block;
+    }
+    .dc-mock {
+      margin-top: 10px;
+      background: #1e1f22;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: #dbdee1;
+    }
+    .dc-mock-out { margin-bottom: 7px; color: #f2f3f5; white-space: pre-wrap; }
+    .dc-mock-card {
+      background: #2b2d31;
+      border-left: 4px solid var(--gold);
+      border-radius: 6px;
+      padding: 9px 11px;
+    }
+    .dc-mock-meta { color: #949ba4; font-size: 11.5px; margin-top: 6px; }
+    .dc-mock-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .dc-mock-btn {
+      padding: 5px 11px; border-radius: 5px; font-size: 12px; font-weight: 700;
+      background: #4e5058; color: #fff; display: inline-block;
+    }
+    .dc-mock-btn.blurple { background: #5865f2; }
+    .dc-mock-btn.green { background: #248046; }
+    .dc-mock-btn.red { background: #da373c; }
+    .seg-row { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
+    .seg-pill {
+      background: #261c13; color: var(--muted); border: 1px solid var(--line);
+      border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .seg-pill.on { background: var(--gold); color: #1c1205; border-color: var(--gold); }
+    .chk-row { display: flex; gap: 14px; flex-wrap: wrap; margin: 8px 0 12px; }
+    .chk-lbl { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text); cursor: pointer; font-weight: 600; }
+    .chk-lbl input { width: auto; accent-color: var(--gold); }
+    .color-inline { display: inline-flex; align-items: center; gap: 6px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12px; color: var(--muted); font-weight: 600; }
+    .color-inline input[type="color"] { width: 26px; height: 24px; padding: 0; border: none; background: transparent; cursor: pointer; }
+    .edit-banner {
+      background: rgba(56, 189, 248, 0.14); border: 1px solid var(--blue); color: #bae6fd;
+      padding: 8px 11px; border-radius: 7px; font-size: 12.5px; font-weight: 700;
+      margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <!-- LOGIN -->
-    <div id="loginView" class="card login-box">
-      <img class="login-pfp" src="https://mikefanonly.github.io/mikes-fanclub/pfp.jpg" alt="Mike" onerror="this.style.display='none'" />
-      <div class="brand-title" style="font-size:21px;margin-bottom:4px">Eutychus Jr. Panel</div>
-      <div class="muted" style="margin-bottom:16px">Mike's Fanclub Staff &amp; Economy Dashboard</div>
-      <div class="field">
-        <label for="actorInput">Your Staff Name</label>
-        <input id="actorInput" placeholder="e.g. NOMI (shown in mod logs)" />
-      </div>
-      <div class="field">
-        <label for="keyInput">Access Key (Mod or Admin)</label>
-        <input id="keyInput" type="password" placeholder="Paste MOD_DASH_KEY or ADMIN_DASH_KEY" onkeydown="if(event.key==='Enter')login()" />
-      </div>
-      <button style="width:100%;margin-top:4px" onclick="login()">Sign in</button>
-      <div id="loginErr" class="muted" style="color:var(--red);margin-top:10px;font-weight:700"></div>
+  <div id="loginView" class="wrap">
+    <div class="box login">
+      <img src="pfp.jpg" alt="Mike" onerror="this.src='https://mikefanonly.github.io/mikes-fanclub/pfp.jpg'" />
+      <h2>Eutychus Jr. Staff Page</h2>
+      <p>Sign in with Discord. It checks your actual Mod or Admin role in Mike's Fanclub before letting you in.</p>
+      <button class="btn dc" style="width:100%" onclick="loginDiscord()">Login with Discord</button>
+      <div id="loginErr" style="color:#fda4af;font-size:12.5px;margin-top:10px;font-weight:600"></div>
+      <div style="margin-top:14px"><a href="./" style="color:var(--muted);font-size:12px">back to Mike's Fanclub board</a></div>
     </div>
+  </div>
 
-    <!-- MAIN APP -->
-    <div id="appView" class="hidden">
-      <div class="top">
-        <div class="brand-row">
-          <img class="brand-pfp" src="https://mikefanonly.github.io/mikes-fanclub/pfp.jpg" alt="Mike" onerror="this.style.display='none'" />
+  <div id="appView" class="hide">
+    <header class="bar">
+      <div class="bar-in">
+        <div class="bar-left">
+          <img id="staffPfp" src="pfp.jpg" alt="" onerror="this.src='https://mikefanonly.github.io/mikes-fanclub/pfp.jpg'" />
           <div>
-            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
-              <span class="brand-title">Eutychus Jr.</span>
-              <span id="roleBadge" class="pill">admin</span>
-            </div>
-            <div class="brand-sub">Mike's Fanclub Control Panel</div>
+            <b>Eutychus Jr.</b><span id="roleBadge" class="role-txt">admin</span>
+            <div id="staffLabel" style="font-size:11.5px;color:var(--muted)">staff panel</div>
           </div>
         </div>
-        <div class="btn-row">
-          <button class="sec sm" onclick="loadData()">↻ Refresh</button>
-          <button class="sec sm" onclick="logout()">Sign out</button>
+        <div class="btns">
+          <button class="btn sec sm" onclick="loadData()">Refresh</button>
+          <button class="btn sec sm" onclick="logout()">Log out</button>
         </div>
       </div>
+    </header>
 
-      <div class="tabs">
-        <button class="tab active" data-tab="overview" onclick="showTab('overview')">Overview</button>
-        <button class="tab" data-tab="players" onclick="showTab('players')">Players</button>
-        <button class="tab" data-tab="mod" onclick="showTab('mod')">Moderation</button>
-        <button class="tab admin-only" data-tab="rodents" onclick="showTab('rodents')">Rodents</button>
-        <button class="tab admin-only" data-tab="shop" onclick="showTab('shop')">Shop</button>
-        <button class="tab admin-only" data-tab="economy" onclick="showTab('economy')">Games &amp; Market</button>
-        <button class="tab admin-only" data-tab="announce" onclick="showTab('announce')">Announce</button>
-        <button class="tab" data-tab="guide" onclick="showTab('guide')">Rules &amp; Guide</button>
-      </div>
+    <main class="wrap">
+      <nav class="nav">
+        <button class="on" data-t="overview" onclick="tab('overview')">Overview</button>
+        <button data-t="giveaways" id="gwNavBtn" onclick="tab('giveaways')">Giveaways</button>
+        <button data-t="events" id="evNavBtn" onclick="tab('events')">Events</button>
+        <button data-t="reminders" id="rmNavBtn" onclick="tab('reminders')">Reminders</button>
+        <button data-t="players" onclick="tab('players')">Players</button>
+        <button data-t="mod" onclick="tab('mod')">Moderation</button>
+        <button data-t="subs" id="subsNavBtn" onclick="tab('subs')">Submissions</button>
+        <button class="admin-only" data-t="rodents" onclick="tab('rodents')">Rodents</button>
+        <button class="admin-only" data-t="shop" onclick="tab('shop')">Shop</button>
+        <button class="admin-only" data-t="economy" onclick="tab('economy')">Games &amp; Market</button>
+        <button class="admin-only" data-t="announce" onclick="tab('announce')">Announce</button>
+        <button data-t="rules" onclick="tab('rules')">Staff Rules</button>
+      </nav>
 
-      <!-- 1. OVERVIEW -->
-      <section id="tab-overview" class="tab-panel active">
-        <div class="grid">
-          <div class="stat-card"><div class="stat-label">Members</div><div class="stat-val" id="stMembers">-</div></div>
-          <div class="stat-card"><div class="stat-label">Total Chips</div><div class="stat-val" style="color:var(--cheddar-light)" id="stChips">-</div></div>
-          <div class="stat-card"><div class="stat-label">Rodents Caught</div><div class="stat-val" style="color:var(--green)" id="stCatches">-</div></div>
-          <div class="stat-card"><div class="stat-label">Crown Holder</div><div class="stat-val" style="font-size:14px;color:var(--cheddar)" id="stCrown">-</div></div>
+      <!-- OVERVIEW -->
+      <section id="p-overview" class="pane on">
+        <div class="nums">
+          <div class="num-cell"><small>Members</small><strong id="stMembers">-</strong></div>
+          <div class="num-cell"><small>Total Cheese Chips</small><strong id="stChips" style="color:var(--gold-hi)">-</strong></div>
+          <div class="num-cell"><small>Rodents Caught</small><strong id="stCatches" style="color:var(--green)">-</strong></div>
+          <div class="num-cell"><small>Crown</small><strong id="stCrown" style="font-size:14px;color:var(--gold)">-</strong></div>
         </div>
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Live Cheese Stock Market</span>
-            <button class="help-btn" type="button" onclick="toggleHelp(this,'help-mkt')" title="What is this?">?</button>
+        <div class="box">
+          <h3>Today's Server Earnings &amp; Economy Health</h3>
+          <div class="note" id="todayEarnLine">Loading today's breakdown...</div>
+          <div class="btns" style="margin-top:8px">
+            <button class="btn sm" onclick="tab('giveaways')">+ New Giveaway</button>
+            <button class="btn blue sm" onclick="tab('events')">+ New Event</button>
+            <button class="btn sec sm" onclick="tab('reminders')">+ Schedule Reminder</button>
+            <button class="btn sec sm admin-only" onclick="syncBotCommands()">Sync Discord Slash Commands</button>
           </div>
-          <div id="help-mkt" class="help-box">
-            <b>How Cheese Stocks work:</b> These are in-server virtual stocks that members trade using <b>/market buy</b> and <b>/market sell</b>. Prices automatically shift every hour (at :00) based on each stock's volatility. Admins can also trigger a temporary 1-hour pump or crash from the <b>Games &amp; Market</b> tab.
-          </div>
-          <img id="marketImg" style="width:100%;max-width:580px;border-radius:12px;display:block;border:1px solid var(--border)" alt="Cheese Market" />
+        </div>
+        <div class="box">
+          <h3>Live Cheese Market</h3>
+          <div class="note">Prices shift every hour on the hour. Members trade with /market buy and /market sell.</div>
+          <img id="marketImg" style="width:100%;max-width:620px;border-radius:8px;display:block;border:1px solid var(--line)" alt="Cheese Market" />
         </div>
       </section>
 
-      <!-- 2. PLAYERS -->
-      <section id="tab-players" class="tab-panel">
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Player Lookup &amp; Controls</span>
-            <button class="help-btn" type="button" onclick="toggleHelp(this,'help-players')" title="How to use Players">?</button>
+
+      <!-- GIVEAWAYS STUDIO (MOD + ADMIN) -->
+      <section id="p-giveaways" class="pane">
+        <div id="gwEditBanner" class="edit-banner hide">
+          <span id="gwEditLabel">Editing live giveaway</span>
+          <button class="btn sec sm" type="button" onclick="resetGwStudio()">Cancel Edit / New</button>
+        </div>
+
+        <div class="preview-sticky">
+          <div class="btns" style="justify-content:space-between;margin-bottom:8px">
+            <b style="color:var(--gold-hi);font-size:13.5px">Live Giveaway Studio Preview</b>
+            <div class="seg-row" style="margin:0">
+              <button class="seg-pill on" id="gwPrevModePoster" type="button" onclick="setGwPreviewMode('poster')">Giveaway Poster</button>
+              <button class="seg-pill" id="gwPrevModeWin1" type="button" onclick="setGwPreviewMode('winner1')">Winner Card (1)</button>
+              <button class="seg-pill" id="gwPrevModeWin3" type="button" onclick="setGwPreviewMode('winner3')">Winner Card (3+)</button>
+            </div>
           </div>
-          <div id="help-players" class="help-box">
-            <b>Mods</b> can search any member and <b>Freeze / Unfreeze</b> their economy access if someone is exploiting or breaking rules.<br/>
-            <b>Admins</b> can also tap <b>Edit</b> to change Wallet, Vault, Bounty, Burrow level, or reset cooldowns.
+          <div class="preview-canvas-wrap">
+            <canvas id="gwCanvas" width="680" height="350"></canvas>
           </div>
-          <div class="field">
-            <label for="playerSearch">Search by Username or Discord ID</label>
-            <input id="playerSearch" placeholder="Type name or ID..." oninput="renderPlayers()" />
+          <div class="dc-mock" id="gwDiscordMock"></div>
+        </div>
+
+        <div class="box">
+          <h3>Poster Design &amp; Textures</h3>
+          <div class="note">Matches Mike's Fanclub's Ratbellion Foil &amp; Parchment Journal engines. Changes update the live preview above instantly.</div>
+          <div class="fields">
+            <div class="fld">
+              <label for="gwTemplate">Card Template</label>
+              <select id="gwTemplate" onchange="syncGwPreview()">
+                <option value="foil">Ratbellion Foil (Dark + Melted Drip)</option>
+                <option value="journal">Parchment Journal (Bright Notebook)</option>
+              </select>
+            </div>
+            <div class="fld">
+              <label for="gwTheme">Theme / Season</label>
+              <select id="gwTheme" onchange="syncGwPreview()">
+                <option value="auto">Auto (Seasonal / Festival)</option>
+                <option value="cheese-cave">Cheese Cave</option>
+                <option value="midnight-rat">Midnight Rat</option>
+                <option value="golden-vault">Golden Vault</option>
+                <option value="toxic-cheese">Toxic Cheese</option>
+                <option value="crimson-chaos">Crimson Chaos</option>
+                <option value="royal-dorime">Royal Dorime</option>
+                <option value="winter">Winter</option>
+                <option value="spring">Spring</option>
+                <option value="summer">Summer</option>
+                <option value="autumn">Autumn</option>
+                <option value="christmas">Christmas</option>
+                <option value="halloween">Halloween</option>
+                <option value="valentine">Valentine's</option>
+                <option value="newyear">New Year</option>
+                <option value="diwali">Diwali</option>
+                <option value="holi">Holi</option>
+                <option value="lunar">Lunar New Year</option>
+              </select>
+            </div>
+            <div class="fld">
+              <label for="gwPattern">Animated Pattern</label>
+              <select id="gwPattern" onchange="syncGwPreview()">
+                <option value="stripes">Diagonal Stripes</option>
+                <option value="bubbles">Swiss Bubbles</option>
+                <option value="grid">Moving Grid</option>
+                <option value="scanlines">CRT Scanlines</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+            <div class="fld">
+              <label for="gwFoil">Holographic Sweep</label>
+              <select id="gwFoil" onchange="syncGwPreview()">
+                <option value="gold">Gold Foil</option>
+                <option value="rainbow">Rainbow Holo</option>
+                <option value="laser">Laser Scan</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+            <div class="fld">
+              <label for="gwMascot">Bouncing Mascot</label>
+              <select id="gwMascot" onchange="syncGwPreview()">
+                <option value="mouse">Mike Mouse</option>
+                <option value="king">Rat King</option>
+                <option value="dorime">Dorime Mouse</option>
+                <option value="melon">Rat Melon</option>
+                <option value="yeehaw">Yeehaw Rat</option>
+                <option value="cool">Cool Rat</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+          </div>
+          <div class="btns" style="margin-bottom:10px">
+            <label class="color-inline">Accent <input type="color" id="gwAccent" value="#ffb703" oninput="syncGwPreview()" /></label>
+            <label class="color-inline">Text <input type="color" id="gwTextCol" value="#fff8eb" oninput="syncGwPreview()" /></label>
+            <label class="color-inline">Backdrop Dim <input type="range" id="gwDim" min="0" max="85" value="42" style="width:90px" oninput="syncGwPreview()" /></label>
+            <label class="btn sec sm" style="cursor:pointer">Upload Artwork <input type="file" accept="image/*" style="display:none" onchange="uploadStudioMedia(this,'gw')" /></label>
+            <button class="btn sec sm hide" id="gwClearArtBtn" type="button" onclick="clearStudioMedia('gw')">Clear Artwork</button>
+            <span id="gwArtStatus" style="font-size:12px;color:var(--muted)"></span>
           </div>
         </div>
-        <div class="card">
-          <div class="item-list" id="playersList"></div>
+
+        <div class="box">
+          <h3>Giveaway Details &amp; Discord Rules</h3>
+          <div class="fields">
+            <div class="fld"><label for="gwTitle">Title</label><input id="gwTitle" placeholder="e.g. Weekend Cheese Drop" oninput="syncGwPreview()" /></div>
+            <div class="fld"><label for="gwReward">Prize / Reward</label><input id="gwReward" placeholder="e.g. 5,000 Cheese Chips" oninput="syncGwPreview()" /></div>
+            <div class="fld"><label for="gwDuration">Duration (e.g. 2d, 12h, 30m)</label><input id="gwDuration" value="2d" oninput="syncGwPreview()" /></div>
+            <div class="fld"><label for="gwWinners">Winners (1-20)</label><input id="gwWinners" type="number" min="1" max="20" value="1" oninput="syncGwPreview()" /></div>
+          </div>
+          <div class="fld" style="margin-bottom:10px"><label for="gwDesc">Short Subtitle / Description (optional)</label><input id="gwDesc" placeholder="A little something for the community" oninput="syncGwPreview()" /></div>
+          <div class="fields">
+            <div class="fld"><label for="gwChannel">Post in Channel</label><select id="gwChannel" onchange="syncGwPreview()"></select></div>
+            <div class="fld"><label for="gwReqRole">Required Role (optional)</label><select id="gwReqRole" onchange="syncGwPreview()"></select></div>
+            <div class="fld"><label for="gwExclRole">Excluded Role (optional)</label><select id="gwExclRole" onchange="syncGwPreview()"></select></div>
+            <div class="fld"><label for="gwBonusRole">2x Bonus Odds Role (optional)</label><select id="gwBonusRole" onchange="syncGwPreview()"></select></div>
+          </div>
+          <div class="fields">
+            <div class="fld"><label for="gwOutside">Outside Ping / Message (above card)</label><input id="gwOutside" placeholder="e.g. New giveaway is live!" oninput="syncGwPreview()" /></div>
+            <div class="fld">
+              <label for="gwPingInsert">Quick Insert Role Ping</label>
+              <select id="gwPingInsert" onchange="insertRolePing('gwOutside', this)"></select>
+            </div>
+          </div>
+          <div class="chk-row">
+            <label class="chk-lbl"><input type="checkbox" id="gwMystery" onchange="syncGwPreview()" /> Mystery Prize (hidden until end)</label>
+            <label class="chk-lbl"><input type="checkbox" id="gwExStaff" onchange="syncGwPreview()" /> Exclude Staff</label>
+            <label class="chk-lbl"><input type="checkbox" id="gwShowPart" checked onchange="syncGwPreview()" /> Show Participants Button</label>
+          </div>
+          <div class="btns">
+            <button class="btn green" id="gwPublishBtn" type="button" onclick="submitGiveawayStudio()">Launch Giveaway to Discord</button>
+            <button class="btn sec" type="button" onclick="resetGwStudio()">Reset Form</button>
+          </div>
+        </div>
+
+        <div class="box">
+          <h3>Active &amp; Recent Giveaways</h3>
+          <div class="list" id="gwManageList"></div>
         </div>
       </section>
 
-      <!-- 3. MODERATION -->
-      <section id="tab-mod" class="tab-panel">
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Quick Mod / Admin Action</span>
-            <button class="help-btn" type="button" onclick="toggleHelp(this,'help-mod')" title="How Moderation works">?</button>
+      <!-- EVENTS STUDIO (MOD + ADMIN) -->
+      <section id="p-events" class="pane">
+        <div id="evEditBanner" class="edit-banner hide">
+          <span id="evEditLabel">Editing live event</span>
+          <button class="btn sec sm" type="button" onclick="resetEvStudio()">Cancel Edit / New</button>
+        </div>
+
+        <div class="preview-sticky">
+          <div class="btns" style="justify-content:space-between;margin-bottom:8px">
+            <b style="color:var(--gold-hi);font-size:13.5px">Live Event Studio Preview</b>
+            <span id="evModeBadge" style="font-size:11.5px;color:var(--blue);font-weight:700">CONTEST</span>
           </div>
-          <div id="help-mod" class="help-box">
-            Run Discord moderation directly from the browser. <b>Timeout Minutes</b> is only used when Action is set to <b>Timeout</b>. Always write a clear <b>Reason</b> — every action is saved below in Recent Cases with your staff name. Only Admins can <b>Ban / Unban</b>.
+          <div class="preview-canvas-wrap">
+            <canvas id="evCanvas" width="680" height="350"></canvas>
           </div>
-          <div class="form-grid">
-            <div class="field">
-              <label for="modUid">Target Discord User ID</label>
-              <input id="modUid" placeholder="e.g. 967806976492969984" />
+          <div class="dc-mock" id="evDiscordMock"></div>
+        </div>
+
+        <div class="box">
+          <h3>Event Mode &amp; Poster Design</h3>
+          <div class="fields">
+            <div class="fld">
+              <label for="evMode">Event Type</label>
+              <select id="evMode" onchange="onEvModeChange()">
+                <option value="contest">Contest (Art / Memes / Writing)</option>
+                <option value="festival">Festival (Multi-Day Hub + Stamps)</option>
+                <option value="live">Live Event (Game Night / Watch Party)</option>
+              </select>
             </div>
-            <div class="field">
+            <div class="fld">
+              <label for="evTemplate">Card Template</label>
+              <select id="evTemplate" onchange="syncEvPreview()">
+                <option value="foil">Ratbellion Foil (Dark + Melted Drip)</option>
+                <option value="journal">Parchment Journal (Bright Notebook)</option>
+              </select>
+            </div>
+            <div class="fld">
+              <label for="evTheme">Theme / Season</label>
+              <select id="evTheme" onchange="syncEvPreview()">
+                <option value="auto">Auto (Seasonal / Festival)</option>
+                <option value="royal-dorime">Royal Dorime</option>
+                <option value="cheese-cave">Cheese Cave</option>
+                <option value="midnight-rat">Midnight Rat</option>
+                <option value="golden-vault">Golden Vault</option>
+                <option value="toxic-cheese">Toxic Cheese</option>
+                <option value="crimson-chaos">Crimson Chaos</option>
+                <option value="winter">Winter</option>
+                <option value="spring">Spring</option>
+                <option value="summer">Summer</option>
+                <option value="autumn">Autumn</option>
+                <option value="christmas">Christmas</option>
+                <option value="halloween">Halloween</option>
+                <option value="valentine">Valentine's</option>
+                <option value="newyear">New Year</option>
+                <option value="diwali">Diwali</option>
+                <option value="holi">Holi</option>
+                <option value="lunar">Lunar New Year</option>
+              </select>
+            </div>
+            <div class="fld">
+              <label for="evPattern">Animated Pattern</label>
+              <select id="evPattern" onchange="syncEvPreview()">
+                <option value="stripes">Diagonal Stripes</option>
+                <option value="bubbles">Swiss Bubbles</option>
+                <option value="grid">Moving Grid</option>
+                <option value="scanlines">CRT Scanlines</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+            <div class="fld">
+              <label for="evFoil">Holographic Sweep</label>
+              <select id="evFoil" onchange="syncEvPreview()">
+                <option value="gold">Gold Foil</option>
+                <option value="rainbow">Rainbow Holo</option>
+                <option value="laser">Laser Scan</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+            <div class="fld">
+              <label for="evMascot">Bouncing Mascot</label>
+              <select id="evMascot" onchange="syncEvPreview()">
+                <option value="king">Rat King</option>
+                <option value="mouse">Mike Mouse</option>
+                <option value="dorime">Dorime Mouse</option>
+                <option value="melon">Rat Melon</option>
+                <option value="yeehaw">Yeehaw Rat</option>
+                <option value="cool">Cool Rat</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+          </div>
+          <div class="btns" style="margin-bottom:4px">
+            <label class="color-inline">Accent <input type="color" id="evAccent" value="#c084fc" oninput="syncEvPreview()" /></label>
+            <label class="color-inline">Text <input type="color" id="evTextCol" value="#fff8eb" oninput="syncEvPreview()" /></label>
+            <label class="color-inline">Backdrop Dim <input type="range" id="evDim" min="0" max="85" value="42" style="width:90px" oninput="syncEvPreview()" /></label>
+            <label class="btn sec sm" style="cursor:pointer">Upload Artwork <input type="file" accept="image/*" style="display:none" onchange="uploadStudioMedia(this,'ev')" /></label>
+            <button class="btn sec sm hide" id="evClearArtBtn" type="button" onclick="clearStudioMedia('ev')">Clear Artwork</button>
+            <span id="evArtStatus" style="font-size:12px;color:var(--muted)"></span>
+          </div>
+        </div>
+
+        <div class="box">
+          <h3>Event Details, Channels &amp; Rules</h3>
+          <div class="fields">
+            <div class="fld"><label for="evTitle">Event Name</label><input id="evTitle" placeholder="e.g. Winter Fanart Contest" oninput="syncEvPreview()" /></div>
+            <div class="fld" id="evPrizeWrap"><label for="evPrize">Prize (optional)</label><input id="evPrize" placeholder="e.g. 10,000 Cheese Chips + Role" oninput="syncEvPreview()" /></div>
+            <div class="fld hide" id="evLocWrap"><label for="evLoc">Location / VC</label><input id="evLoc" placeholder="e.g. #the-nest or Movie VC" oninput="syncEvPreview()" /></div>
+          </div>
+          <div class="fld" style="margin-bottom:10px"><label for="evDesc">Description / Rules</label><input id="evDesc" placeholder="Draw Mike in winter gear and submit your entry!" oninput="syncEvPreview()" /></div>
+
+          <!-- Contest-specific timing & voting -->
+          <div id="evContestFields" class="fields">
+            <div class="fld"><label for="evSubDur">Submissions Open For</label><input id="evSubDur" value="3d" oninput="syncEvPreview()" /></div>
+            <div class="fld"><label for="evVoteDur">Voting Open For</label><input id="evVoteDur" value="2d" oninput="syncEvPreview()" /></div>
+            <div class="fld">
+              <label for="evVoteMode">Judging Mode</label>
+              <select id="evVoteMode" onchange="syncEvPreview()">
+                <option value="community">Community Votes</option>
+                <option value="hybrid">Hybrid (Votes + Staff Judges)</option>
+                <option value="judges">Staff Judges Only</option>
+              </select>
+            </div>
+            <div class="fld"><label for="evMaxVotes">Max Votes / Member</label><input id="evMaxVotes" type="number" min="1" max="20" value="3" /></div>
+          </div>
+
+          <!-- Festival-specific fields -->
+          <div id="evFestFields" class="fields hide">
+            <div class="fld"><label for="evFestDur">Festival Duration</label><input id="evFestDur" value="7d" oninput="syncEvPreview()" /></div>
+            <div class="fld"><label for="evStamps">Stamps Needed</label><input id="evStamps" type="number" min="1" max="20" value="3" oninput="syncEvPreview()" /></div>
+            <div class="fld"><label for="evFestPingRole">Festival Ping Role</label><select id="evFestPingRole"></select></div>
+            <div class="fld"><label for="evFestRewRole">Stamp Reward Role</label><select id="evFestRewRole"></select></div>
+          </div>
+
+          <!-- Live-event fields -->
+          <div id="evLiveFields" class="fields hide">
+            <div class="fld"><label for="evLiveStart">Start Date &amp; Time</label><input id="evLiveStart" type="datetime-local" oninput="syncEvPreview()" /></div>
+            <div class="fld"><label for="evLiveDur">Duration (e.g. 2h)</label><input id="evLiveDur" value="2h" /></div>
+            <div class="fld"><label for="evMaxSeats">Seat Cap (0 = unlimited)</label><input id="evMaxSeats" type="number" min="0" max="500" value="0" /></div>
+          </div>
+
+          <div class="chk-row">
+            <label class="chk-lbl"><input type="checkbox" id="evAutoCat" checked onchange="toggleEvAutoCat()" /> Auto-Create Category &amp; Channels</label>
+            <label class="chk-lbl"><input type="checkbox" id="evExStaff" checked onchange="syncEvPreview()" /> Exclude Staff from Entering</label>
+            <label class="chk-lbl" id="evAnonWrap"><input type="checkbox" id="evAnon" checked onchange="syncEvPreview()" /> Anonymous Artists Until End</label>
+            <label class="chk-lbl"><input type="checkbox" id="evSyncDc" checked /> Sync to Discord Sidebar Events</label>
+          </div>
+
+          <div id="evAutoCatFields" class="fields">
+            <div class="fld"><label for="evAfterCat">Place New Category Under</label><select id="evAfterCat"></select></div>
+            <div class="fld"><label for="evAnnCh">Public Announcement Channel</label><select id="evAnnCh" onchange="syncEvPreview()"></select></div>
+          </div>
+
+          <div id="evManualChFields" class="fields hide">
+            <div class="fld"><label for="evMainCh">Main / Gallery Channel</label><select id="evMainCh" onchange="syncEvPreview()"></select></div>
+            <div class="fld"><label for="evSubCh">Submit Channel (optional)</label><select id="evSubCh"></select></div>
+            <div class="fld"><label for="evRevCh">Private Staff Review Channel</label><select id="evRevCh"></select></div>
+          </div>
+
+          <div class="fields">
+            <div class="fld"><label for="evAccessRole">Restrict Access to Role (optional)</label><select id="evAccessRole" onchange="syncEvPreview()"></select></div>
+            <div class="fld"><label for="evExclRole">Excluded Role (optional)</label><select id="evExclRole" onchange="syncEvPreview()"></select></div>
+            <div class="fld"><label for="evOutside">Outside Ping / Message</label><input id="evOutside" placeholder="e.g. New event is open!" oninput="syncEvPreview()" /></div>
+            <div class="fld"><label for="evPingInsert">Quick Insert Role Ping</label><select id="evPingInsert" onchange="insertRolePing('evOutside', this)"></select></div>
+          </div>
+
+          <div class="btns">
+            <button class="btn green" id="evPublishBtn" type="button" onclick="submitEventStudio()">Publish Event to Discord</button>
+            <button class="btn sec" type="button" onclick="resetEvStudio()">Reset Form</button>
+          </div>
+        </div>
+
+        <div class="box">
+          <h3>Active &amp; Recent Events</h3>
+          <div class="note">Cancelling with <b>Cancel &amp; Delete Channels</b> automatically deletes the event category and every channel inside it.</div>
+          <div class="list" id="evManageList"></div>
+        </div>
+      </section>
+
+      <!-- REMINDERS STUDIO (MOD + ADMIN) -->
+      <section id="p-reminders" class="pane">
+        <div id="rmEditBanner" class="edit-banner hide">
+          <span id="rmEditLabel">Editing scheduled reminder</span>
+          <button class="btn sec sm" type="button" onclick="resetRmStudio()">Cancel Edit / New</button>
+        </div>
+
+        <div class="preview-sticky">
+          <b style="color:var(--gold-hi);font-size:13.5px;display:block;margin-bottom:8px">Live Reminder Preview</b>
+          <div class="dc-mock" id="rmDiscordMock"></div>
+        </div>
+
+        <div class="box">
+          <h3>Schedule Staff Reminder / Announcement</h3>
+          <div class="fields">
+            <div class="fld"><label for="rmWhen">Send Date &amp; Time</label><input id="rmWhen" type="datetime-local" oninput="syncRmPreview()" /></div>
+            <div class="fld"><label for="rmChannel">Channel</label><select id="rmChannel" onchange="syncRmPreview()"></select></div>
+            <div class="fld"><label for="rmPingRole">Ping Role (optional)</label><select id="rmPingRole" onchange="syncRmPreview()"></select></div>
+          </div>
+          <div class="fld" style="margin-bottom:8px"><label for="rmTitle">Heading (optional)</label><input id="rmTitle" placeholder="e.g. Event Voting Starts Tomorrow" oninput="syncRmPreview()" /></div>
+          <div class="fld" style="margin-bottom:10px"><label for="rmMsg">Message</label><textarea id="rmMsg" rows="3" placeholder="What should Eutychus Jr. post?" oninput="syncRmPreview()"></textarea></div>
+          <div class="btns" style="margin-bottom:10px">
+            <label class="btn sec sm" style="cursor:pointer">Attach Image <input type="file" accept="image/*" style="display:none" onchange="uploadStudioMedia(this,'rm')" /></label>
+            <button class="btn sec sm hide" id="rmClearArtBtn" type="button" onclick="clearStudioMedia('rm')">Clear Image</button>
+            <span id="rmArtStatus" style="font-size:12px;color:var(--muted)"></span>
+          </div>
+          <div class="btns">
+            <button class="btn green" id="rmPublishBtn" type="button" onclick="submitReminderStudio()">Schedule Reminder</button>
+            <button class="btn sec" type="button" onclick="resetRmStudio()">Reset</button>
+          </div>
+        </div>
+
+        <div class="box">
+          <h3>Scheduled &amp; Recent Reminders</h3>
+          <div class="list" id="rmManageList"></div>
+        </div>
+      </section>
+
+      <!-- PLAYERS -->
+      <section id="p-players" class="pane">
+        <div class="box">
+          <h3>Players</h3>
+          <div class="note">Mods can freeze or unfreeze someone's economy if they are breaking rules. Admins can edit cheese chips, clear cooldowns, or toggle No Cooldown bypass for testers.</div>
+          <div class="fld"><label for="playerSearch">Find member by name or Discord ID</label><input id="playerSearch" placeholder="search..." oninput="renderPlayers()" /></div>
+        </div>
+        <div class="box"><div class="list" id="playersList"></div></div>
+      </section>
+
+      <!-- MODERATION -->
+      <section id="p-mod" class="pane">
+        <div class="box">
+          <h3>Moderation Action</h3>
+          <div class="note">Timeout minutes is only used for Timeout. Always write a short reason because your Discord username gets saved in the case log below.</div>
+          <div class="fields">
+            <div class="fld"><label for="modUid">Discord User ID</label><input id="modUid" placeholder="paste user ID" /></div>
+            <div class="fld">
               <label for="modAct">Action</label>
               <select id="modAct">
                 <option value="warn">Warn</option>
@@ -331,104 +659,116 @@
                 <option value="untimeout">Remove Timeout</option>
                 <option value="freeze">Freeze Economy</option>
                 <option value="unfreeze">Unfreeze Economy</option>
-                <option value="kick">Kick from Server</option>
+                <option value="kick">Kick</option>
                 <option value="clearwarns">Clear Warnings</option>
                 <option value="ban" class="admin-only">Ban (Admin)</option>
                 <option value="unban" class="admin-only">Unban ID (Admin)</option>
               </select>
             </div>
-            <div class="field">
-              <label for="modMins">Timeout Minutes</label>
-              <input id="modMins" type="number" min="1" value="10" />
-            </div>
+            <div class="fld"><label for="modMins">Timeout Minutes</label><input id="modMins" type="number" min="1" value="10" /></div>
           </div>
-          <div class="form-grid">
-            <div class="field" style="grid-column: 1 / -1">
-              <label for="modReason">Reason (logged in Recent Cases)</label>
-              <input id="modReason" placeholder="Explain why this action was taken..." />
-            </div>
-          </div>
-          <button class="red" onclick="runMod()">Execute Action</button>
+          <div class="fld" style="margin-bottom:10px"><label for="modReason">Reason</label><input id="modReason" placeholder="why are you doing this?" /></div>
+          <button class="btn red" onclick="runMod()">Run Action</button>
         </div>
-
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Recent Mod Cases</span>
-            <button class="help-btn" type="button" onclick="toggleHelp(this,'help-cases')" title="About Cases">?</button>
-          </div>
-          <div id="help-cases" class="help-box">
-            Shows the 40 most recent warnings, timeouts, freezes, kicks, and bans logged from either this website or Discord <b>/mod</b> &amp; <b>/admin</b> commands.
-          </div>
-          <div class="item-list" id="casesList"></div>
+        <div class="box">
+          <h3>Recent Cases</h3>
+          <div class="list" id="casesList"></div>
         </div>
       </section>
 
-      <!-- 4. RODENTS & SPAWNS (ADMIN) -->
-      <section id="tab-rodents" class="tab-panel admin-only">
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Catch Channel &amp; Auto-Spawn</span>
-            <button class="help-btn" type="button" onclick="toggleHelp(this,'help-spawn')" title="How Auto-Spawns work">?</button>
+
+      <!-- COMMUNITY PHOTO SUBMISSIONS (MOD + ADMIN) -->
+      <section id="p-subs" class="pane">
+        <div class="box">
+          <h3>Pending Rodent Photo Submissions</h3>
+          <div class="note">Members use <code>/submit</code> in Discord to send funny or accurate rodent pics. Approving adds the photo straight into that species' live spawn pool and pays the member automatically.</div>
+          <div class="list" id="subsPendingList"></div>
+        </div>
+        <div class="box">
+          <h3>Recently Reviewed</h3>
+          <div class="list" id="subsDoneList"></div>
+        </div>
+      </section>
+
+      <!-- RODENTS (ADMIN) -->
+      <section id="p-rodents" class="pane admin-only">
+        <div class="box">
+          <h3>Catch Channel &amp; Spawns</h3>
+          <div class="note">Wild rodents never expire once spawned; the timer waits until someone catches the current one before rolling a new spawn.</div>
+          <div class="fields">
+            <div class="fld"><label for="catchChan">Catch Channel ID</label><input id="catchChan" placeholder="paste channel ID" /></div>
+            <div class="fld"><label for="spawnMin">Min Minutes Between Spawns</label><input id="spawnMin" type="number" min="5" max="120" value="12" /></div>
+            <div class="fld"><label for="spawnMax">Max Minutes Between Spawns</label><input id="spawnMax" type="number" min="5" max="180" value="15" /></div>
           </div>
-          <div id="help-spawn" class="help-box">
-            <b>Catch Channel ID:</b> The Discord channel where wild rodents drop (or run <b>/admin setcatch</b> inside that channel).<br/>
-            <b>Spawn % per Cron Ping:</b> Chance (5–100%) that a wild rodent spawns each time cron-job.org pings your spawn URL. Won't stack if an uncaught rodent is already waiting.<br/>
-            <b>AI Rares:</b> When ON, Mythic/Legendary/Secret species with an AI prompt generate custom art; Commons/Uncommons/Rares always pull real Wikimedia rodent photos.
-          </div>
-          <div class="form-grid">
-            <div class="field">
-              <label for="catchChan">Catch Channel ID</label>
-              <input id="catchChan" placeholder="Paste Discord Channel ID" />
-            </div>
-            <div class="field">
-              <label for="spawnChance">Spawn % per Ping (5–100)</label>
-              <input id="spawnChance" type="number" min="5" max="100" value="45" />
-            </div>
-            <div class="field">
-              <label for="aiRares">AI Art for Rare Prompts</label>
-              <select id="aiRares">
-                <option value="true">ON (AI for prompt rares)</option>
-                <option value="false">OFF (Real photos only)</option>
-              </select>
-            </div>
-          </div>
-          <div class="btn-row" style="margin-bottom:14px">
-            <button onclick="saveCatchSettings()">Save Settings</button>
+          <div class="note" id="spawnStatusLine" style="margin-bottom:6px;color:var(--gold-hi)">Checking spawn timer...</div>
+          <div class="note" id="photoSourceLine" style="margin-bottom:4px;color:var(--blue)">Checking photo engines...</div>
+          <div class="note" id="visionDiagLine" style="margin-bottom:10px;color:var(--muted)">Last AI Vision scan: none yet</div>
+          <div class="btns" style="margin-bottom:14px">
+            <button class="btn" onclick="saveCatchSettings()">Save Channel</button>
+            <button class="btn sec" onclick="clearStuckSpawn()">Clear Stuck Spawn</button>
+            <button class="btn sec" onclick="syncEmojis()">Sync Bot Emojis</button>
+            <button class="btn blue" onclick="testVision()">Test AI Vision</button>
           </div>
 
-          <div class="sec-title" style="margin-bottom:8px">Instant Test / Event Spawn</div>
-          <div class="form-grid">
-            <div class="field">
-              <label for="forceTier">Force Rarity Tier</label>
+          <h3>Drop a Rodent Now</h3>
+          <div class="note">Use this for testing or events.</div>
+          <div class="fields">
+            <div class="fld">
+              <label for="forceTier">Rarity</label>
               <select id="forceTier">
-                <option value="">Random Tier</option>
+                <option value="">Random</option>
                 <option value="common">Common</option><option value="uncommon">Uncommon</option>
                 <option value="rare">Rare</option><option value="epic">Epic</option>
                 <option value="mythic">Mythic</option><option value="legendary">Legendary</option>
                 <option value="secret">Secret</option>
               </select>
             </div>
-            <div class="field">
-              <label for="forceSpecies">Or Exact Species ID (Optional)</label>
-              <input id="forceSpecies" placeholder="e.g. capy_lord or rat_king" />
-            </div>
+            <div class="fld"><label for="forceSpecies">Exact Species ID (optional)</label><input id="forceSpecies" placeholder="e.g. capy_lord" /></div>
           </div>
-          <button class="green" onclick="forceSpawn()">Force Spawn Now</button>
+          <button class="btn green" onclick="forceSpawn()">Force Spawn</button>
         </div>
 
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Add / Edit Rodent Species</span>
-            <button class="help-btn" type="button" onclick="toggleHelp(this,'help-sp')" title="How Species work">?</button>
+
+        <div class="box">
+          <h3>Rarity Spawn Percentages, Rewards &amp; AI Filter</h3>
+          <div class="note">Control exact spawn percentages for every tier, how much cheese chips players get, how often Bonus Puzzles appear, and which Gemini Vision model screens photos for cleanliness &amp; cuteness.</div>
+          <div class="fields">
+            <div class="fld"><label for="rw_common">Common %</label><input id="rw_common" type="number" step="0.1" min="0" max="100" value="64" oninput="updateRarityTotal()" /></div>
+            <div class="fld"><label for="rw_uncommon">Uncommon %</label><input id="rw_uncommon" type="number" step="0.1" min="0" max="100" value="24" oninput="updateRarityTotal()" /></div>
+            <div class="fld"><label for="rw_rare">Rare %</label><input id="rw_rare" type="number" step="0.1" min="0" max="100" value="7.5" oninput="updateRarityTotal()" /></div>
+            <div class="fld"><label for="rw_epic">Epic %</label><input id="rw_epic" type="number" step="0.1" min="0" max="100" value="2.8" oninput="updateRarityTotal()" /></div>
+            <div class="fld"><label for="rw_mythic">Mythic %</label><input id="rw_mythic" type="number" step="0.1" min="0" max="100" value="1.0" oninput="updateRarityTotal()" /></div>
+            <div class="fld"><label for="rw_legendary">Legendary %</label><input id="rw_legendary" type="number" step="0.1" min="0" max="100" value="0.5" oninput="updateRarityTotal()" /></div>
+            <div class="fld"><label for="rw_secret">Secret %</label><input id="rw_secret" type="number" step="0.1" min="0" max="100" value="0.2" oninput="updateRarityTotal()" /></div>
           </div>
-          <div id="help-sp" class="help-box">
-            Use the same <b>Species ID</b> as an existing rodent to edit it, or a new lowercase ID (like <b>pizza_rat</b>) to add one. Leave <b>Custom Image URL</b> blank to automatically pull random real photos from the <b>Wikimedia Category</b>!
+          <div class="note" id="rarityTotalLine" style="color:var(--gold-hi);margin-bottom:10px">Total weight: 100.0%</div>
+          <div class="fields">
+            <div class="fld"><label for="catchBonusPct">Catch Bonus (% of value, 0-50)</label><input id="catchBonusPct" type="number" min="0" max="50" value="12" /></div>
+            <div class="fld"><label for="bonusPuzzlePct">Bonus Puzzle Chance (%, 0-100)</label><input id="bonusPuzzlePct" type="number" min="0" max="100" value="12" /></div>
+            <div class="fld"><label for="payoutMult">Game Payout Scale (0.2x - 2.0x)</label><input id="payoutMult" type="number" step="0.05" min="0.2" max="2.0" value="0.75" /></div>
+            <div class="fld">
+              <label for="visionModelSel">AI Vision Model</label>
+              <select id="visionModelSel">
+                <option value="gemini-helium">gemini-helium (Best Quality + Fast)</option>
+                <option value="gemini-3.8-flash">gemini-3.8-flash (Balanced Flash)</option>
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fastest / Lowest Cost)</option>
+              </select>
+            </div>
           </div>
-          <div class="form-grid">
-            <div class="field"><label for="spId">Species ID (lowercase)</label><input id="spId" placeholder="e.g. pizza_rat" /></div>
-            <div class="field"><label for="spName">Display Name</label><input id="spName" placeholder="e.g. Pizza Rat" /></div>
-            <div class="field">
-              <label for="spTier">Rarity Tier</label>
+          <div class="btns">
+            <button class="btn" onclick="saveRaritySettings()">Save Odds &amp; Rewards</button>
+            <button class="btn sec sm" onclick="resetStrictOdds()">Preset: Strict Rare</button>
+          </div>
+        </div>
+
+        <div class="box">
+          <h3>Add or Edit Species</h3>
+          <div class="note">Paste 1 or more custom image URLs below (one per line - bot rotates through them), or leave empty to auto-fetch real photos using your search keywords / Wikimedia category.</div>
+          <div class="fields">
+            <div class="fld"><label for="spId">ID (lowercase)</label><input id="spId" placeholder="pizza_rat" /></div>
+            <div class="fld"><label for="spName">Name</label><input id="spName" placeholder="Pizza Rat" /></div>
+            <div class="fld">
+              <label for="spTier">Tier</label>
               <select id="spTier">
                 <option value="common">Common</option><option value="uncommon">Uncommon</option>
                 <option value="rare">Rare</option><option value="epic">Epic</option>
@@ -436,234 +776,177 @@
                 <option value="secret">Secret</option>
               </select>
             </div>
-            <div class="field"><label for="spPower">Squad Power</label><input id="spPower" type="number" value="25" /></div>
-            <div class="field"><label for="spVal">Sell Value (Chips)</label><input id="spVal" type="number" value="100" /></div>
+            <div class="fld"><label for="spPower">Power</label><input id="spPower" type="number" value="25" /></div>
+            <div class="fld"><label for="spVal">Sell Cheese Chips</label><input id="spVal" type="number" value="100" /></div>
           </div>
-          <div class="form-grid">
-            <div class="field"><label for="spImg">Custom Image URL (Optional)</label><input id="spImg" placeholder="Leave blank for real Wikimedia photos" /></div>
-            <div class="field"><label for="spWiki">Wikimedia Category</label><input id="spWiki" value="Category:Pet_rats" /></div>
+          <div class="fields">
+            <div class="fld"><label for="spWiki">Photo Search Keywords or Wikimedia Category</label><input id="spWiki" placeholder="e.g. sleeping hamster OR Category:Pet_rats" value="Category:Pet_rats" /></div>
+            <div class="fld"><label for="spCap">Caption</label><input id="spCap" placeholder="short flavor text" /></div>
+            <div class="fld"><label for="spEnabled">Enabled</label><select id="spEnabled"><option value="true">Yes</option><option value="false">No</option></select></div>
           </div>
-          <div class="form-grid">
-            <div class="field"><label for="spCap">Spawn Caption</label><input id="spCap" placeholder="e.g. dragging a whole slice down the stairs" /></div>
-            <div class="field"><label for="spPrompt">Optional AI Prompt (for Mythic/Secret)</label><input id="spPrompt" placeholder="Leave blank for real photos" /></div>
+          <div class="fld" style="margin-bottom:10px">
+            <label for="spImg">Custom Image URLs Pool (optional, one URL per line - bot rotates randomly)</label>
+            <textarea id="spImg" rows="3" placeholder="https://example.com/rat1.jpg&#10;https://example.com/rat2.jpg&#10;(leave empty to auto-search real photos)"></textarea>
           </div>
-          <button onclick="saveSpecies()">Save Species</button>
+          <div class="fld" style="margin-bottom:10px">
+            <label for="spScript">Catch Code Slot (BurrowScript - runs when caught, optional)</label>
+            <textarea id="spScript" rows="3" placeholder="e.g.&#10;chance 50% -> give_item mystery_crate 1&#10;give_xp 150&#10;say {user} found a hidden cheese stash!"></textarea>
+          </div>
+          <div class="btns">
+            <button class="btn" onclick="saveSpecies()">Save Species</button>
+            <button class="btn sec sm" onclick="clearSpeciesForm()">New / Clear</button>
+          </div>
         </div>
 
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">All Species (<span id="spCount">0</span>)</span>
-          </div>
-          <div class="item-list" id="speciesList"></div>
+        <div class="box">
+          <h3>Species List (<span id="spCount">0</span>)</h3>
+          <div class="list" id="speciesList"></div>
         </div>
       </section>
 
-      <!-- 5. SHOP EDITOR (ADMIN) -->
-      <section id="tab-shop" class="tab-panel admin-only">
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Add / Edit Shop Item or Role</span>
-            <button class="help-btn" type="button" onclick="toggleHelp(this,'help-shop')" title="How Shop items work">?</button>
-          </div>
-          <div id="help-shop" class="help-box">
-            <b>Stock:</b> Put <b>-1</b> for unlimited stock, or a positive number (like <b>5</b>) for limited drops.<br/>
-            <b>Effect Key:</b> What the item actually does when bought — use <b>role</b> for a Discord role (and paste the Role ID), or built-in keys like <b>padlock</b>, <b>lucky_crumb</b>, <b>fake_alibi</b>, <b>bolt_cutters</b>, <b>loaded_dice</b>, <b>tax_dodge</b>, <b>ghost_cloak</b>, <b>item:cheese_lure</b>, <b>item:rodent_rain</b>, <b>item:mystery_crate</b>, <b>item:golden_crate</b>.
-          </div>
-          <div class="form-grid">
-            <div class="field"><label for="shId">Item ID (lowercase)</label><input id="shId" placeholder="e.g. vip_role" /></div>
-            <div class="field"><label for="shName">Display Name</label><input id="shName" placeholder="e.g. Cheese VIP Role" /></div>
-            <div class="field">
-              <label for="shCat">Shop Shelf</label>
+      <!-- SHOP & ROLES (ADMIN) -->
+      <section id="p-shop" class="pane admin-only">
+        <div class="box">
+          <h3>Add or Edit Shop Item</h3>
+          <div class="note">Click <b>Edit</b> on any item below to change its price, stock, restock timer, or program its behavior in the Code Slot. Use <code>script</code> (runs on buy) or <code>item:my_id</code> (usable in /inventory).</div>
+          <div class="fields">
+            <div class="fld"><label for="shId">ID</label><input id="shId" placeholder="e.g. cheese_bomb" /></div>
+            <div class="fld"><label for="shName">Name</label><input id="shName" placeholder="e.g. Cheese Bomb" /></div>
+            <div class="fld">
+              <label for="shCat">Shelf</label>
               <select id="shCat">
                 <option value="gear">Gear</option>
-                <option value="rodent">Bait &amp; Crates</option>
-                <option value="blackmarket">Black Market</option>
-                <option value="roles">Roles</option>
+                <option value="rodent">Bait &amp; Packs</option>
+                <option value="silly">Silly</option>
+                <option value="blackmarket">Alley (Black Market)</option>
+                <option value="roles">Custom Roles</option>
               </select>
             </div>
-            <div class="field"><label for="shPrice">Price (Chips)</label><input id="shPrice" type="number" value="500" /></div>
-            <div class="field"><label for="shStock">Stock (-1 = ∞)</label><input id="shStock" type="number" value="-1" /></div>
+            <div class="fld"><label for="shPrice">Base Price (CC)</label><input id="shPrice" type="number" value="1500" /></div>
+            <div class="fld"><label for="shStock">Stock (-1 = inf)</label><input id="shStock" type="number" value="-1" /></div>
           </div>
-          <div class="form-grid">
-            <div class="field"><label for="shDesc">Description</label><input id="shDesc" placeholder="What members see in /shop" /></div>
-            <div class="field"><label for="shEffect">Effect Key</label><input id="shEffect" value="role" /></div>
-            <div class="field"><label for="shRoleId">Discord Role ID (if Roles)</label><input id="shRoleId" placeholder="Only needed if Effect Key = role" /></div>
+          <div class="fields">
+            <div class="fld"><label for="shDesc">Description</label><input id="shDesc" placeholder="shown in /shop" /></div>
+            <div class="fld"><label for="shEffect">Effect Key</label><input id="shEffect" value="script" /></div>
+            <div class="fld"><label for="shRoleId">Discord Role ID (if role)</label><input id="shRoleId" placeholder="optional" /></div>
+            <div class="fld"><label for="shRestockQty">Auto-Restock Qty (0=off)</label><input id="shRestockQty" type="number" min="0" value="0" /></div>
+            <div class="fld"><label for="shRestockHrs">Restock Every (Hrs)</label><input id="shRestockHrs" type="number" min="0" value="0" /></div>
+            <div class="fld"><label for="shEnabled">Enabled</label><select id="shEnabled"><option value="true">Yes</option><option value="false">No</option></select></div>
           </div>
-          <button onclick="saveShopItem()">Save Shop Item</button>
+          <div class="fld" style="margin-bottom:8px">
+            <label for="shScript">Program Code Slot (BurrowScript)</label>
+            <textarea id="shScript" rows="4" placeholder="Commands (one per line):&#10;give_chips 200..600&#10;give_xp 120&#10;give_item mystery_crate 1&#10;add_buff magnet 6h   (magnet | stinky | cloak | decoy)&#10;clear_cooldowns&#10;spawn_rodent rare&#10;chance 40% -> give_item scratch_pack 1&#10;say {user} popped the mystery item!"></textarea>
+          </div>
+          <div class="btns" style="margin-bottom:10px">
+            <button class="btn sec sm" type="button" onclick="presetScript('jackpot')">Preset: Gamble Box</button>
+            <button class="btn sec sm" type="button" onclick="presetScript('lure')">Preset: Rare Lure</button>
+            <button class="btn sec sm" type="button" onclick="presetScript('buff')">Preset: Power Buff</button>
+          </div>
+          <div class="btns">
+            <button class="btn" onclick="saveShopItem()">Save Item</button>
+            <button class="btn sec sm" onclick="clearShopForm()">New / Clear</button>
+          </div>
         </div>
 
-        <div class="card">
-          <div class="sec-head"><span class="sec-title">Current Shop Items</span></div>
-          <div class="item-list" id="shopList"></div>
+        <div class="box">
+          <h3>Current Items</h3>
+          <div class="list" id="shopList"></div>
         </div>
       </section>
 
-      <!-- 6. GAMES & MARKET (ADMIN) -->
-      <section id="tab-economy" class="tab-panel admin-only">
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Maintenance Mode</span>
-            <button class="help-btn" type="button" onclick="toggleHelp(this,'help-maint')" title="What Maintenance Mode does">?</button>
-          </div>
-          <div id="help-maint" class="help-box">
-            Turning this <b>ON</b> pauses all economy commands for regular members while you adjust prices, fix issues, or run tests. Admins can still use commands.
-          </div>
-          <div class="btn-row" style="justify-content:space-between">
-            <span class="muted">Pause economy commands for non-admins</span>
-            <button id="maintBtn" class="green" onclick="toggleMaintenance()">OFF (LIVE)</button>
-          </div>
+      <!-- GAMES & MARKET (ADMIN) -->
+      <section id="p-economy" class="pane admin-only">
+        <div class="box">
+          <h3>Maintenance</h3>
+          <div class="note">Pauses economy commands for regular members while you fix or change stuff.</div>
+          <button id="maintBtn" class="btn green" onclick="toggleMaintenance()">OFF (LIVE)</button>
         </div>
-
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Toggle Individual Games</span>
-            <button class="help-btn" type="button" onclick="toggleHelp(this,'help-games')" title="How Game Toggles work">?</button>
-          </div>
-          <div id="help-games" class="help-box">
-            Tap any game pill to disable it (red strikethrough) or re-enable it. Changes apply instantly in Discord.
-          </div>
+        <div class="box">
+          <h3>Enable / Disable Games</h3>
+          <div class="note">Tap any game to turn it off or back on.</div>
           <div id="gamesWrap"></div>
         </div>
-
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Cheese Market Shock (1 Hour)</span>
-            <button class="help-btn" type="button" onclick="toggleHelp(this,'help-shock')" title="How Market Shocks work">?</button>
-          </div>
-          <div id="help-shock" class="help-box">
-            Temporarily pumps or crashes one stock for the current hour (from <b>-50%</b> to <b>+80%</b>). Great for server events! Resets naturally on the next hour tick.
-          </div>
-          <div class="form-grid">
-            <div class="field">
+        <div class="box">
+          <h3>Market Shock (1 Hour)</h3>
+          <div class="note">Temporarily pumps or crashes one cheese stock for the current hour (-50% to +80%).</div>
+          <div class="fields">
+            <div class="fld">
               <label for="shockStock">Stock</label>
               <select id="shockStock">
-                <option value="crumb">Crumb Coin</option>
-                <option value="gouda">Aged Gouda</option>
-                <option value="cheddar">Lab Cheddar</option>
-                <option value="gold">Sewer Gold</option>
+                <option value="crumb">Crumb Coin</option><option value="gouda">Aged Gouda</option>
+                <option value="cheddar">Lab Cheddar</option><option value="gold">Sewer Gold</option>
               </select>
             </div>
-            <div class="field">
-              <label for="shockPct">Shock % (-50 to +80)</label>
-              <input id="shockPct" type="number" min="-50" max="80" value="30" />
-            </div>
+            <div class="fld"><label for="shockPct">Percent (-50 to 80)</label><input id="shockPct" type="number" min="-50" max="80" value="30" /></div>
           </div>
-          <button onclick="runShock()">Apply Shock</button>
+          <button class="btn" onclick="runShock()">Apply Shock</button>
         </div>
-
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Stealable Crown</span>
-            <button class="help-btn" type="button" onclick="toggleHelp(this,'help-crown')" title="About the Crown">?</button>
+        <div class="box">
+          <h3>Real-World Economy CPI (Anti-Inflation)</h3>
+          <div class="note">Automatically scales shop prices up when the server average wealth goes above your target, plus wealthy players pay a luxury markup and repeat buys scale +22%.</div>
+          <div class="fields">
+            <div class="fld"><label for="cpiEnabled">Dynamic CPI Pricing</label><select id="cpiEnabled"><option value="true">ON (Recommended)</option><option value="false">OFF (Flat)</option></select></div>
+            <div class="fld"><label for="cpiTarget">Target Avg Wealth (CC)</label><input id="cpiTarget" type="number" min="500" max="50000" value="2500" /></div>
           </div>
-          <div id="help-crown" class="help-box">
-            Every time someone steals the Crown in <b>/shop</b>, its price goes up by +500 chips. Resetting it clears the holder and sets the price back to <b>2,000 chips</b>.
-          </div>
-          <div class="btn-row" style="justify-content:space-between">
-            <span class="muted">Reset holder &amp; price back to 2,000 chips</span>
-            <button class="red sm" onclick="resetCrown()">Reset Crown</button>
-          </div>
+          <button class="btn" onclick="saveEconomySettings()">Save CPI Settings</button>
+        </div>
+        <div class="box">
+          <h3>Stealable Crown</h3>
+          <div class="note">Clears the current crown holder and puts the price back to 8,000 cheese chips.</div>
+          <button class="btn red sm" onclick="resetCrown()">Reset Crown</button>
         </div>
       </section>
 
-      <!-- 7. ANNOUNCE (ADMIN) -->
-      <section id="tab-announce" class="tab-panel admin-only">
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Send Announcement as Eutychus Jr.</span>
-            <button class="help-btn" type="button" onclick="toggleHelp(this,'help-ann')" title="How Announcements work">?</button>
+      <!-- ANNOUNCE (ADMIN) -->
+      <section id="p-announce" class="pane admin-only">
+        <div class="box">
+          <h3>Post as Eutychus Jr.</h3>
+          <div class="note">Sends a clean message into any channel the bot can talk in.</div>
+          <div class="fields">
+            <div class="fld"><label for="annChan">Channel ID</label><input id="annChan" placeholder="paste channel ID" /></div>
+            <div class="fld"><label for="annTitle">Title (optional)</label><input id="annTitle" placeholder="Cheese Event" /></div>
           </div>
-          <div id="help-ann" class="help-box">
-            Posts a clean embed message straight into any Discord channel where Eutychus Jr. has Send Messages permission. Paste the Channel ID (right-click or long-press channel → Copy Channel ID).
-          </div>
-          <div class="form-grid">
-            <div class="field"><label for="annChan">Discord Channel ID</label><input id="annChan" placeholder="Paste Channel ID" /></div>
-            <div class="field"><label for="annTitle">Embed Title (Optional)</label><input id="annTitle" placeholder="e.g. Cheese Event Live!" /></div>
-            <div class="field"><label for="annColor">Accent Hex Color</label><input id="annColor" value="#ffb703" /></div>
-          </div>
-          <div class="field" style="margin-bottom:10px">
-            <label for="annMsg">Message</label>
-            <textarea id="annMsg" rows="4" placeholder="Write your announcement..."></textarea>
-          </div>
-          <button onclick="sendAnnounce()">Post Announcement</button>
+          <div class="fld" style="margin-bottom:10px"><label for="annMsg">Message</label><textarea id="annMsg" rows="4" placeholder="type here..."></textarea></div>
+          <button class="btn" onclick="sendAnnounce()">Post</button>
         </div>
       </section>
 
-      <!-- 8. RULES & GUIDE (VISIBLE TO ALL STAFF — MODS & ADMINS!) -->
-      <section id="tab-guide" class="tab-panel">
-        <div class="card">
-          <div class="sec-head">
-            <span class="sec-title">Staff Rules &amp; Panel Guide</span>
-            <span class="pill green">Mike's Fanclub</span>
-          </div>
+      <!-- STAFF RULES (ALL STAFF) -->
+      <section id="p-rules" class="pane">
+        <div class="box rules-txt">
+          <h3>Staff Notes &amp; Rules</h3>
+          <h4>General rules</h4>
+          <p>Always put a real reason when you warn, timeout, freeze, or kick someone. Your Discord name gets logged automatically so we can track what happened.</p>
+          <p>Don't spawn rare rodents, hand out free cheese chips, or flip No Cooldown on for friends unless it's an actual server event or bug test.</p>
+          <p>If someone finds a bug or exploit in a game, freeze their economy first in the Players tab and ping an admin.</p>
 
-          <div class="guide-block">
-            <h4>1. Staff Rules (Read First)</h4>
-            <ul>
-              <li><b>Always enter a reason</b> when warning, timing out, freezing, kicking, or banning — every action is logged permanently with your staff name.</li>
-              <li><b>Never share your access key</b> outside staff. If a mod leaves staff, Admins rotate <code>MOD_DASH_KEY</code> in Vercel right away.</li>
-              <li><b>Keep the economy fair:</b> Do not spawn Legendaries/Secrets or give chips to yourself or friends outside approved server events.</li>
-              <li><b>Use Freeze before Wipe:</b> If someone finds an exploit, Freeze their economy first and ping an Admin to review.</li>
-            </ul>
-          </div>
+          <h4>What Mods vs Admins can do</h4>
+          <p>Mods can check the overview and market, search players, freeze/unfreeze economy accounts, and run warnings, timeouts, or kicks here. If a mod loses their Discord role, this page locks them out automatically.</p>
+          <p>Admins also get chip editing, cooldown bypass toggles, rodent spawns, shop and role setup, game toggles, market shocks, bans, and announcements.</p>
 
-          <div class="guide-block">
-            <h4>2. Mod vs Admin Permissions</h4>
-            <ul>
-              <li><b>Moderators (<code>MOD_DASH_KEY</code>):</b> Can view Overview &amp; Live Market, search Players, <b>Freeze / Unfreeze</b> economy access, and run <b>Warn, Timeout, Remove Timeout, Clear Warnings, and Kick</b>. Cannot edit chips, edit the shop, spawn rodents, ban, or change server settings.</li>
-              <li><b>Admins (<code>ADMIN_DASH_KEY</code>):</b> Full access — everything Mods have plus Player chip editing, Cooldown resets, Rodent species &amp; force spawns, Shop/Role editor, Game toggles, Market shocks, Bans, and Announcements.</li>
-            </ul>
-          </div>
-
-          <div class="guide-block">
-            <h4>3. How Cheese Stocks Actually Work</h4>
-            <ul>
-              <li>Members trade 4 virtual stocks (<b>Crumb Coin, Aged Gouda, Lab Cheddar, Sewer Gold</b>) with <code>/market buy</code> and <code>/market sell</code>.</li>
-              <li>Prices update automatically <b>every hour on the hour</b> and reflect in each member's <code>/chips</code> wallet card under <b>STOCKS</b>.</li>
-              <li>Admins can apply a 1-hour <b>Market Shock</b> (-50% to +80%) for events, which returns to normal on the next hour.</li>
-            </ul>
-          </div>
-
-          <div class="guide-block">
-            <h4>4. How Wild Rodents &amp; Spawns Work</h4>
-            <ul>
-              <li>Wild rodents spawn in the configured <b>Catch Channel</b> via <code>/admin forcespawn</code>, Cheese Lures, Rodent Rain, or a free auto-ping timer (cron-job.org).</li>
-              <li>Each spawn has 2 decoy buttons and 1 real grab button — fastest real click wins the rodent and records their catch speed!</li>
-              <li>Members inspect their collection with <code>/inv</code> or <code>/zoo</code>, sell duplicates, gift dupes with <code>/gift</code>, and battle or run expeditions with <code>/squad</code>.</li>
-            </ul>
-          </div>
-
-          <div class="guide-block">
-            <h4>5. Quick Discord Commands Reference</h4>
-            <ul>
-              <li><code>/chips</code> — Wallet card, Leaderboard, Shop preview, or Live Market</li>
-              <li><code>/shop</code> &amp; <code>/inv</code> &amp; <code>/zoo</code> — Buy gear/crates/roles, open crates, view caught rodents</li>
-              <li><code>/earn</code> — Bright-side games (daily, burrow, work, forage, dig, haggle, kitchen, puzzles)</li>
-              <li><code>/shady</code> &amp; <code>/duel</code> — Dark-side jobs, co-op heist, blackjack, cups, safecrack, casino, 1v1 mousetrap</li>
-              <li><code>/vault</code> &amp; <code>/pay</code> &amp; <code>/bounty</code> — Bank chips safely, send chips, post bounties</li>
-              <li><code>/mod</code> &amp; <code>/admin</code> — Staff commands directly inside Discord</li>
-            </ul>
-          </div>
+          <h4>Quick bot summary</h4>
+          <p>Members earn cheese chips from <code>/earn</code>, <code>/shady</code> (includes roulette and 1v1 mousetrap duels), wild catches, and <code>/market</code> stocks. <code>/inventory</code> opens the full hub with Zoo, Rat Pass, Achievements, Items, and Stats. <code>/catalogue</code> shows all spawn odds and server totals, <code>/last</code> checks if a rodent is waiting right now, and <code>/help</code> explains everything to members.</p>
         </div>
       </section>
-    </div>
+    </main>
   </div>
 
-  <!-- EDIT PLAYER MODAL (ADMIN) -->
-  <div id="editModal" class="hidden" style="position:fixed;inset:0;background:rgba(10,7,4,0.82);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px;z-index:90">
-    <div class="card" style="width:100%;max-width:420px;margin:0;border-color:var(--border-bright)">
-      <div class="brand-title" style="margin-bottom:12px" id="editTitle">Edit Player</div>
+  <!-- EDIT PLAYER MODAL -->
+  <div id="editModal" class="modal-bg hide">
+    <div class="box">
+      <h3 id="editTitle" style="margin-bottom:10px">Edit Player</h3>
       <input type="hidden" id="editUid" />
-      <div class="form-grid">
-        <div class="field"><label for="editWallet">Wallet Chips</label><input id="editWallet" type="number" /></div>
-        <div class="field"><label for="editVault">Vault Chips</label><input id="editVault" type="number" /></div>
-        <div class="field"><label for="editBounty">Bounty</label><input id="editBounty" type="number" /></div>
-        <div class="field"><label for="editBurrow">Burrow Level (0–3)</label><input id="editBurrow" type="number" min="0" max="3" /></div>
+      <div class="fields">
+        <div class="fld"><label for="editWallet">Wallet</label><input id="editWallet" type="number" /></div>
+        <div class="fld"><label for="editVault">Vault</label><input id="editVault" type="number" /></div>
+        <div class="fld"><label for="editBounty">Bounty</label><input id="editBounty" type="number" /></div>
+        <div class="fld"><label for="editBurrow">Burrow (0-3)</label><input id="editBurrow" type="number" min="0" max="3" /></div>
       </div>
-      <div class="btn-row" style="margin-top:8px">
-        <button onclick="saveEdit()">Save Changes</button>
-        <button class="sec" onclick="resetUserCd()">Reset Cooldowns</button>
-        <button class="sec" onclick="closeEdit()">Cancel</button>
+      <div class="btns" style="margin-top:8px">
+        <button class="btn" onclick="saveEdit()">Save</button>
+        <button class="btn sec" onclick="resetUserCd()">Clear Cooldowns</button>
+        <button class="btn red" onclick="wipeUser()">Full Wipe</button>
+        <button class="btn sec" onclick="closeEdit()">Cancel</button>
       </div>
     </div>
   </div>
@@ -671,64 +954,67 @@
   <div id="toast" class="toast"></div>
 
   <script>
+    const API_BASE = 'https://eutychus-jr.vercel.app';
     let STATE = null;
-    let ACTIVE_TAB = 'overview';
-    const KEY_STORE = 'ej_dash_key', NAME_STORE = 'ej_dash_name';
+    let CUR_TAB = 'overview';
+    const TOK_STORE = 'ej_staff_tok_v6';
     const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+    const ERR_MSG = {
+      not_staff: 'You do not have a Mod or Admin role in Mike\'s Fanclub.',
+      missing_secret: 'Add DISCORD_CLIENT_SECRET in Vercel Environment Variables first.',
+      cancelled: 'Login cancelled.',
+      token_failed: 'Redirect URL mismatch in Discord Developer Portal -> OAuth2.',
+      user_failed: 'Could not read your Discord profile. Try again.',
+      server_error: 'Server error during login. Check your Vercel env vars.',
+    };
 
     function toast(msg, bad) {
       const el = document.getElementById('toast');
       el.textContent = msg;
-      el.style.borderColor = bad ? 'var(--red)' : 'var(--cheddar)';
-      el.style.color = bad ? '#fda4af' : 'var(--cheddar-light)';
+      el.style.borderColor = bad ? 'var(--red)' : 'var(--gold)';
+      el.style.color = bad ? '#fda4af' : 'var(--gold-hi)';
       el.style.display = 'block';
-      clearTimeout(window._tt);
-      window._tt = setTimeout(() => { el.style.display = 'none'; }, 2800);
+      clearTimeout(window._t);
+      window._t = setTimeout(() => { el.style.display = 'none'; }, 3000);
     }
 
-    function toggleHelp(btn, id) {
-      const box = document.getElementById(id);
-      if (!box) return;
-      const open = box.classList.toggle('open');
-      btn.classList.toggle('open', open);
+    function loginDiscord() {
+      const ret = location.origin + location.pathname;
+      location.href = `${API_BASE}/api/admin?action=login&return=${encodeURIComponent(ret)}`;
+    }
+
+    function logout() {
+      localStorage.removeItem(TOK_STORE);
+      location.reload();
     }
 
     async function api(method, body) {
-      const res = await fetch('/api/admin', {
+      const tok = localStorage.getItem(TOK_STORE) || '';
+      const res = await fetch(`${API_BASE}/api/admin`, {
         method,
-        headers: { 'Content-Type': 'application/json', 'x-dash-key': localStorage.getItem(KEY_STORE) || '' },
-        body: body ? JSON.stringify({ ...body, actorName: localStorage.getItem(NAME_STORE) || 'staff' }) : undefined,
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${tok}` },
+        body: body ? JSON.stringify(body) : undefined,
       });
       const data = await res.json();
+      if (res.status === 401) {
+        localStorage.removeItem(TOK_STORE);
+        document.getElementById('appView').classList.add('hide');
+        document.getElementById('loginView').classList.remove('hide');
+        document.getElementById('loginErr').textContent = 'Session expired or staff role removed. Sign in again.';
+        throw new Error('not signed in');
+      }
       if (!res.ok || !data.ok) throw new Error(data.error || 'request failed');
       return data;
     }
 
-    async function login() {
-      const k = document.getElementById('keyInput').value.trim();
-      const n = document.getElementById('actorInput').value.trim() || 'staff';
-      if (!k) return;
-      localStorage.setItem(KEY_STORE, k);
-      localStorage.setItem(NAME_STORE, n);
-      try {
-        await loadData();
-        document.getElementById('loginView').classList.add('hidden');
-        document.getElementById('appView').classList.remove('hidden');
-        showTab('overview');
-      } catch (e) {
-        localStorage.removeItem(KEY_STORE);
-        document.getElementById('loginErr').textContent = e.message;
-      }
-    }
-
-    function logout() { localStorage.removeItem(KEY_STORE); location.reload(); }
-
-    function showTab(name) {
-      const adminTabs = ['rodents', 'shop', 'economy', 'announce'];
-      if (STATE && STATE.role !== 'admin' && adminTabs.includes(name)) name = 'overview';
-      ACTIVE_TAB = name;
-      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
-      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+    function tab(name) {
+      const adminOnly = ['rodents', 'shop', 'economy', 'announce'];
+      if (STATE && STATE.role !== 'admin' && adminOnly.includes(name)) name = 'overview';
+      CUR_TAB = name;
+      document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.t === name));
+      document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + name));
+      if (name === 'giveaways' || name === 'events') startStudioPreviewLoop();
     }
 
     async function loadData() {
@@ -738,25 +1024,68 @@
 
       const badge = document.getElementById('roleBadge');
       badge.textContent = STATE.role;
-      badge.className = 'pill ' + (isAdmin ? '' : 'mod');
+      badge.className = 'role-txt' + (isAdmin ? '' : ' mod');
+
+      if (STATE.staffUser) {
+        document.getElementById('staffLabel').textContent = `signed in as ${STATE.staffUser.username}`;
+        if (STATE.staffUser.avatar) document.getElementById('staffPfp').src = STATE.staffUser.avatar;
+      }
 
       document.getElementById('stMembers').textContent = STATE.stats.members;
       document.getElementById('stChips').textContent = Number(STATE.stats.totalChips).toLocaleString();
       document.getElementById('stCatches').textContent = Number(STATE.stats.totalCatches || 0).toLocaleString();
       document.getElementById('stCrown').textContent = STATE.crown?.holder_name
         ? `${STATE.crown.holder_name} (${Number(STATE.crown.price).toLocaleString()})`
-        : `Unclaimed (${Number(STATE.crown?.price || 2000).toLocaleString()})`;
-      document.getElementById('marketImg').src = `/api/chips?view=market&t=${Date.now()}`;
+        : `Unclaimed (${Number(STATE.crown?.price || 8000).toLocaleString()})`;
+      document.getElementById('marketImg').src = `${API_BASE}/api/chips?view=market&t=${Date.now()}`;
+
+      const by = STATE.stats.todayBySrc || {};
+      document.getElementById('todayEarnLine').textContent =
+        `CPI Index: ${Number(STATE.stats.cpiMult || 1).toFixed(2)}x (avg wealth ${Number(STATE.stats.avgWealth || 0).toLocaleString()} cc)  |  Today earned: +${Number(STATE.stats.todayTotal || 0).toLocaleString()} cc (Earn ${Number(by.earn || 0).toLocaleString()} / Shady ${Number(by.shady || 0).toLocaleString()} / Catch ${Number(by.catch || 0).toLocaleString()} / Packs ${Number(by.crates || 0).toLocaleString()})`;
 
       const s = STATE.settings || {};
+      if (document.getElementById('cpiEnabled')) {
+        document.getElementById('cpiEnabled').value = s.cpi_enabled === false ? 'false' : 'true';
+        document.getElementById('cpiTarget').value = s.cpi_target_avg ?? 2500;
+      }
       if (document.getElementById('catchChan')) {
         document.getElementById('catchChan').value = s.catch_channel_id || '';
-        document.getElementById('spawnChance').value = s.spawn_chance ?? 45;
-        document.getElementById('aiRares').value = s.ai_rares === false ? 'false' : 'true';
+        document.getElementById('spawnMin').value = s.spawn_min_mins ?? 12;
+        document.getElementById('spawnMax').value = s.spawn_max_mins ?? 15;
+        const ps = STATE.photoSources || {};
+        document.getElementById('photoSourceLine').textContent =
+          `Photo Engines: Unsplash ${ps.unsplash ? 'ON' : 'OFF'}  |  Pixabay ${ps.pixabay ? 'ON' : 'OFF'}  |  iNaturalist Backup ON  |  Vision: ${ps.vision ? 'ON (' + (ps.visionModel || 'gemini-helium') + ')' : 'OFF'}`;
+        document.getElementById('visionDiagLine').textContent = ps.visionDiag?.text
+          ? `Last AI Vision scan: ${ps.visionDiag.text}`
+          : (ps.vision ? 'Last AI Vision scan: none yet (click Test AI Vision to verify)' : 'Add GEMINI_API_KEY in Vercel to enable cute/clean AI photo filtering!');
+
+        const defW = { common: 64, uncommon: 24, rare: 7.5, epic: 2.8, mythic: 1.0, legendary: 0.5, secret: 0.2 };
+        const tw = (s.tier_weights && typeof s.tier_weights === 'object') ? s.tier_weights : {};
+        for (const k of Object.keys(defW)) {
+          const el = document.getElementById('rw_' + k);
+          if (el) el.value = tw[k] !== undefined ? tw[k] : defW[k];
+        }
+        document.getElementById('catchBonusPct').value = s.catch_bonus_pct ?? 12;
+        document.getElementById('bonusPuzzlePct').value = s.bonus_puzzle_pct ?? 12;
+        document.getElementById('payoutMult').value = s.payout_mult ?? 0.75;
+        const vm = document.getElementById('visionModelSel');
+        if (vm && (s.vision_model || ps.visionModel)) vm.value = s.vision_model || ps.visionModel || 'gemini-helium';
+        updateRarityTotal();
+        const stLine = document.getElementById('spawnStatusLine');
+        if (STATE.waitingSpawn) {
+          stLine.textContent = `Waiting uncaught right now: ${STATE.waitingSpawn.species_name} (${STATE.waitingSpawn.tier}). If its Discord message was deleted, hit Clear Stuck Spawn.`;
+        } else if (s.next_spawn_at && Date.now() < new Date(s.next_spawn_at).getTime()) {
+          const mins = Math.ceil((new Date(s.next_spawn_at).getTime() - Date.now()) / 60000);
+          stLine.textContent = `No rodent waiting. Next spawn window opens in ~${mins} min.`;
+        } else {
+          stLine.textContent = 'No rodent waiting. Ready to spawn on the next timer ping or command check.';
+        }
       }
 
-      renderPlayers(); renderCases(); renderSpecies(); renderShop(); renderEconomy();
-      showTab(ACTIVE_TAB);
+      populateDiscordDropdowns(); renderGiveawaysList(); renderEventsList(); renderRemindersList();
+      renderPlayers(); renderCases(); renderSubmissions(); renderSpecies(); renderShop(); renderEconomy();
+      syncGwPreview(); syncEvPreview(); syncRmPreview();
+      tab(CUR_TAB);
     }
 
     function renderPlayers() {
@@ -764,24 +1093,19 @@
       const isAdmin = STATE.role === 'admin';
       const rows = (STATE.users || []).filter(u => (u.username || '').toLowerCase().includes(q) || String(u.user_id).includes(q));
       const box = document.getElementById('playersList');
-      if (!rows.length) { box.innerHTML = '<div class="muted">No matching members yet.</div>'; return; }
+      if (!rows.length) { box.innerHTML = '<div class="note">No matching members yet.</div>'; return; }
       box.innerHTML = rows.map(u => `
-        <div class="item-row">
-          <div class="item-main">
-            <div class="item-name">
-              <span>${esc(u.username || 'member')}</span>
-              ${u.frozen ? '<span class="pill red">frozen</span>' : '<span class="pill green">ok</span>'}
-            </div>
-            <div class="item-meta">ID: <code>${esc(u.user_id)}</code></div>
-            <div class="item-nums" style="margin-top:6px">
-              <span>Wallet: <b>${Number(u.wallet || 0).toLocaleString()}</b></span>
-              <span>Vault: <b>${Number(u.vault || 0).toLocaleString()}</b></span>
-              <span>Caught: <b>${u.total_catches || 0}</b></span>
-            </div>
+        <div class="row">
+          <div class="row-info">
+            <b>${esc(u.username || 'member')}</b>
+            ${u.frozen ? '<span class="tag bad">[frozen]</span>' : '<span class="tag ok">[ok]</span>'}
+            ${u.bypass_cooldowns ? '<span class="tag cd">[no cd]</span>' : ''}
+            <div class="row-sub">ID: <code>${esc(u.user_id)}</code> | Wallet: ${Number(u.wallet || 0).toLocaleString()} | Vault: ${Number(u.vault || 0).toLocaleString()} | Caught: ${u.total_catches || 0} | Pass Lvl: ${u.pass_level || 0}</div>
           </div>
-          <div class="item-actions">
-            ${isAdmin ? `<button class="sec sm" onclick="openEdit('${u.user_id}')">Edit</button>` : ''}
-            <button class="${u.frozen ? 'green' : 'red'} sm" onclick="quickFreeze('${u.user_id}',${u.frozen ? 'false' : 'true'})">${u.frozen ? 'Unfreeze' : 'Freeze'}</button>
+          <div class="btns">
+            ${isAdmin ? `<button class="btn sec sm" onclick="openEdit('${u.user_id}')">Edit</button>` : ''}
+            ${isAdmin ? `<button class="btn ${u.bypass_cooldowns ? 'blue' : 'sec'} sm" onclick="toggleBypass('${u.user_id}',${u.bypass_cooldowns ? 'false' : 'true'})">${u.bypass_cooldowns ? 'No CD: ON' : 'No CD: OFF'}</button>` : ''}
+            <button class="btn ${u.frozen ? 'green' : 'red'} sm" onclick="quickFreeze('${u.user_id}',${u.frozen ? 'false' : 'true'})">${u.frozen ? 'Unfreeze' : 'Freeze'}</button>
           </div>
         </div>`).join('');
     }
@@ -789,36 +1113,82 @@
     function renderCases() {
       const list = STATE.cases || [];
       const box = document.getElementById('casesList');
-      if (!list.length) { box.innerHTML = '<div class="muted">No mod cases logged yet.</div>'; return; }
+      if (!list.length) { box.innerHTML = '<div class="note">No cases logged yet.</div>'; return; }
       box.innerHTML = list.map(c => `
-        <div class="item-row">
-          <div class="item-main">
-            <div class="item-name">
-              <span class="muted">#${c.id}</span>
-              <span class="pill ${c.actor_role === 'mod' ? 'mod' : ''}">${esc(c.action)}</span>
-              <span>${esc(c.target_name || c.target_id)}</span>
-            </div>
-            <div class="item-meta">By <b>${esc(c.actor_name || c.actor_id)}</b> — ${esc(c.reason || 'no reason')}</div>
+        <div class="row">
+          <div class="row-info">
+            <b>#${c.id} ${esc(c.action.toUpperCase())}</b> on ${esc(c.target_name || c.target_id)}
+            <div class="row-sub">by ${esc(c.actor_name || c.actor_id)} (${esc(c.actor_role)}) | ${esc(c.reason || 'no reason')}</div>
           </div>
         </div>`).join('');
+    }
+
+    function renderSubmissions() {
+      const all = STATE.submissions || [];
+      const pending = all.filter(x => x.status === 'pending');
+      const done = all.filter(x => x.status !== 'pending');
+      const btn = document.getElementById('subsNavBtn');
+      if (btn) btn.textContent = pending.length ? `Submissions (${pending.length})` : 'Submissions';
+
+      const pBox = document.getElementById('subsPendingList');
+      if (!pending.length) {
+        pBox.innerHTML = '<div class="note">No pending photo submissions right now. Members can submit with /submit!</div>';
+      } else {
+        pBox.innerHTML = pending.map(s => `
+          <div class="row" style="align-items:flex-start">
+            <img src="${API_BASE}/api/chips?sub=${encodeURIComponent(s.id)}" alt="${esc(s.species_name)}" style="width:132px;height:96px;object-fit:cover;border-radius:8px;border:1px solid var(--line)" />
+            <div class="row-info">
+              <b>${esc(s.species_name)}</b> <span class="tag" style="color:var(--gold)">[${esc(s.species_id)}]</span>
+              <div class="row-sub">by <b>${esc(s.username)}</b> (<code>${esc(s.user_id)}</code>)${s.note ? ' | "' + esc(s.note) + '"' : ''}</div>
+              <div class="btns" style="margin-top:8px">
+                <input id="rew-${esc(s.id)}" type="number" min="0" max="5000" value="${Number(s.reward_chips ?? 500)}" style="width:92px;padding:5px 8px" title="Reward Cheese Chips" />
+                <button class="btn green sm" onclick="reviewSub('${esc(s.id)}','approve')">Approve &amp; Pay</button>
+                <button class="btn red sm" onclick="reviewSub('${esc(s.id)}','reject')">Reject</button>
+              </div>
+            </div>
+          </div>`).join('');
+      }
+
+      const dBox = document.getElementById('subsDoneList');
+      if (!done.length) {
+        dBox.innerHTML = '<div class="note">No reviewed submissions yet.</div>';
+      } else {
+        dBox.innerHTML = done.slice(0, 15).map(s => `
+          <div class="row">
+            <div class="row-info">
+              <b>${esc(s.species_name)}</b> <span class="tag ${s.status === 'approved' ? 'ok' : 'bad'}">[${esc(s.status)}]</span>
+              <div class="row-sub">by ${esc(s.username)} | reviewed by ${esc(s.reviewed_by || 'staff')}${s.status === 'approved' ? ' | paid +' + Number(s.reward_chips || 0) + ' CC' : ''}</div>
+            </div>
+          </div>`).join('');
+      }
+    }
+
+    async function reviewSub(id, decision) {
+      const rewEl = document.getElementById('rew-' + id);
+      const reward = rewEl ? Number(rewEl.value || 500) : 500;
+      try {
+        const r = await api('POST', { action: 'review_submission', id, decision, reward });
+        toast(r.msg);
+        loadData();
+      } catch (e) { toast(e.message, true); }
     }
 
     function renderSpecies() {
       const list = STATE.species || [];
       document.getElementById('spCount').textContent = list.length;
       const box = document.getElementById('speciesList');
-      if (!list.length) { box.innerHTML = '<div class="muted">No species found. Run supabase_v4.sql first.</div>'; return; }
+      if (!list.length) { box.innerHTML = '<div class="note">No species found. Run the Supabase setup SQL first.</div>'; return; }
       box.innerHTML = list.map(s => `
-        <div class="item-row">
-          <div class="item-main">
-            <div class="item-name">
-              <span>${esc(s.name)}</span>
-              <span class="pill ${['mythic','secret'].includes(s.tier) ? 'purple' : ''}">${esc(s.tier)}</span>
-            </div>
-            <div class="item-meta">ID: <code>${esc(s.id)}</code> · Power <b>${s.power}</b> · Sell <b>${Number(s.sell_value).toLocaleString()}</b> chips · ${esc(s.image_url ? 'Custom URL' : s.ai_prompt ? 'AI / Wiki' : (s.wiki_category || 'Wiki'))}</div>
+        <div class="row">
+          <div class="row-info">
+            <b>${esc(s.name)}</b> <span class="tag" style="color:var(--gold)">[${esc(s.tier)}]</span>
+            ${s.enabled === false ? '<span class="tag bad">[off]</span>' : ''}
+            ${s.action_script ? '<span class="tag cd">[script]</span>' : ''}
+            <div class="row-sub"><code>${esc(s.id)}</code> | pwr ${s.power} | ${Number(s.sell_value).toLocaleString()} cc | ${esc(s.image_url ? ('Custom pool (' + String(s.image_url).split(/\r?\n/).filter(Boolean).length + ' URL)') : (s.wiki_category || 'Auto-search'))}</div>
           </div>
-          <div class="item-actions">
-            <button class="red sm" onclick="delSpecies('${s.id}')">Delete</button>
+          <div class="btns">
+            <button class="btn sec sm" onclick="editSpecies('${s.id}')">Edit</button>
+            <button class="btn red sm" onclick="delSpecies('${s.id}')">Delete</button>
           </div>
         </div>`).join('');
     }
@@ -826,27 +1196,29 @@
     function renderShop() {
       const list = STATE.shopItems || [];
       const box = document.getElementById('shopList');
-      if (!list.length) { box.innerHTML = '<div class="muted">No shop items yet.</div>'; return; }
+      if (!list.length) { box.innerHTML = '<div class="note">No shop items yet.</div>'; return; }
       box.innerHTML = list.map(it => `
-        <div class="item-row">
-          <div class="item-main">
-            <div class="item-name">
-              <span>${esc(it.name)}</span>
-              <span class="pill">${esc(it.category)}</span>
-            </div>
-            <div class="item-meta">ID: <code>${esc(it.id)}</code> · Price: <b>${Number(it.price).toLocaleString()}</b> · Stock: <b>${Number(it.stock) < 0 ? '∞' : it.stock}</b> · Effect: <code>${esc(it.effect_key)}</code></div>
+        <div class="row">
+          <div class="row-info">
+            <b>${esc(it.name)}</b> <span class="tag" style="color:var(--gold)">[${esc(it.category)}]</span>
+            ${Number(it.stock) === 0 ? '<span class="tag bad">[OUT OF STOCK]</span>' : ''}
+            ${it.enabled === false ? '<span class="tag bad">[off]</span>' : ''}
+            ${it.action_script ? '<span class="tag cd">[script]</span>' : ''}
+            <div class="row-sub"><code>${esc(it.id)}</code> | base ${Number(it.price).toLocaleString()} cc | stock: ${Number(it.stock) < 0 ? 'inf' : it.stock}${it.restock_qty > 0 ? ` (auto +${it.restock_qty}/${it.restock_hours}h)` : ''} | effect: <code>${esc(it.effect_key)}</code></div>
           </div>
-          <div class="item-actions">
-            <button class="red sm" onclick="delShop('${it.id}')">Delete</button>
+          <div class="btns">
+            <button class="btn sec sm" onclick="editShop('${it.id}')">Edit</button>
+            ${Number(it.stock) >= 0 ? `<button class="btn green sm" onclick="restockShop('${it.id}', ${Number(it.stock) + 10})">+10 Stock</button>` : ''}
+            <button class="btn red sm" onclick="delShop('${it.id}')">Delete</button>
           </div>
         </div>`).join('');
     }
 
     function renderEconomy() {
       const s = STATE.settings || {}, mBtn = document.getElementById('maintBtn');
-      if (mBtn) { mBtn.textContent = s.maintenance ? 'ON (PAUSED)' : 'OFF (LIVE)'; mBtn.className = s.maintenance ? 'red' : 'green'; }
+      if (mBtn) { mBtn.textContent = s.maintenance ? 'ON (PAUSED)' : 'OFF (LIVE)'; mBtn.className = 'btn ' + (s.maintenance ? 'red' : 'green'); }
       const off = s.disabled_games || [], wrap = document.getElementById('gamesWrap');
-      if (wrap) wrap.innerHTML = (STATE.allGames || []).map(g => `<button class="game-chip ${off.includes(g) ? 'off' : ''}" onclick="toggleGame('${g}')">${g}</button>`).join('');
+      if (wrap) wrap.innerHTML = (STATE.allGames || []).map(g => `<button class="gbtn ${off.includes(g) ? 'off' : ''}" onclick="toggleGame('${g}')">${g}</button>`).join('');
     }
 
     function openEdit(uid) {
@@ -857,32 +1229,1195 @@
       document.getElementById('editVault').value = u.vault || 0;
       document.getElementById('editBounty').value = u.bounty || 0;
       document.getElementById('editBurrow').value = u.burrow_level || 0;
-      document.getElementById('editModal').classList.remove('hidden');
+      document.getElementById('editModal').classList.remove('hide');
     }
-    function closeEdit() { document.getElementById('editModal').classList.add('hidden'); }
-    async function saveEdit() { try { await api('POST', { action:'edit_user', userId:editUid.value, wallet:editWallet.value, vault:editVault.value, bounty:editBounty.value, burrow_level:editBurrow.value }); closeEdit(); toast('Player updated'); loadData(); } catch(e){ toast(e.message,true); } }
+    function closeEdit() { document.getElementById('editModal').classList.add('hide'); }
+    async function saveEdit() { try { await api('POST', { action:'edit_user', userId:editUid.value, wallet:editWallet.value, vault:editVault.value, bounty:editBounty.value, burrow_level:editBurrow.value }); closeEdit(); toast('Saved'); loadData(); } catch(e){ toast(e.message,true); } }
     async function resetUserCd() { try { await api('POST', { action:'reset_cd', userId:editUid.value }); toast('Cooldowns cleared'); } catch(e){ toast(e.message,true); } }
-    async function quickFreeze(uid, doF) { try { await api('POST', { action: doF ? 'freeze' : 'unfreeze', userId:uid, reason:'staff panel' }); toast(doF ? 'Economy frozen' : 'Economy unfrozen'); loadData(); } catch(e){ toast(e.message,true); } }
+    async function wipeUser() { if (!confirm('Fully wipe this player (wallet, zoo, pass, badges, stats)?')) return; try { const r = await api('POST', { action:'wipe_user', userId:editUid.value }); closeEdit(); toast(r.msg); loadData(); } catch(e){ toast(e.message,true); } }
+    async function clearStuckSpawn() { try { const r = await api('POST', { action:'clear_stuck_spawn', channelId:catchChan.value.trim() }); toast(r.msg); loadData(); } catch(e){ toast(e.message,true); } }
+    async function toggleBypass(uid, en) { try { const r = await api('POST', { action:'toggle_bypass', userId:uid, enabled:en }); toast(r.msg); loadData(); } catch(e){ toast(e.message,true); } }
+    async function quickFreeze(uid, doF) { try { await api('POST', { action: doF ? 'freeze' : 'unfreeze', userId:uid, reason:'staff page' }); toast(doF ? 'Frozen' : 'Unfrozen'); loadData(); } catch(e){ toast(e.message,true); } }
     async function runMod() { try { const r = await api('POST', { action:modAct.value, userId:modUid.value.trim(), minutes:Number(modMins.value||10), reason:modReason.value.trim() }); toast(r.msg || 'Done'); modReason.value=''; loadData(); } catch(e){ toast(e.message,true); } }
-    async function saveCatchSettings() { try { await api('POST', { action:'save_catch_settings', catch_channel_id:catchChan.value.trim(), spawn_chance:Number(spawnChance.value||45), ai_rares:aiRares.value==='true' }); toast('Catch settings saved'); loadData(); } catch(e){ toast(e.message,true); } }
+    function updateRarityTotal() {
+      const ks = ['common','uncommon','rare','epic','mythic','legendary','secret'];
+      const vals = ks.map(k => Math.max(0, Number(document.getElementById('rw_' + k)?.value || 0)));
+      const tot = vals.reduce((a, b) => a + b, 0);
+      const el = document.getElementById('rarityTotalLine');
+      if (el) el.textContent = `Total weight: ${tot.toFixed(2)}% (normalized automatically in /catalogue and spawns)`;
+    }
+    function resetStrictOdds() {
+      const defW = { common: 64, uncommon: 24, rare: 7.5, epic: 2.8, mythic: 1.0, legendary: 0.5, secret: 0.2 };
+      for (const [k, v] of Object.entries(defW)) { const el = document.getElementById('rw_' + k); if (el) el.value = v; }
+      document.getElementById('catchBonusPct').value = 12;
+      document.getElementById('bonusPuzzlePct').value = 12;
+      document.getElementById('payoutMult').value = 0.75;
+      updateRarityTotal();
+      toast('Loaded Strict Rare preset - click Save Odds & Rewards');
+    }
+    async function saveRaritySettings() {
+      const ks = ['common','uncommon','rare','epic','mythic','legendary','secret'];
+      const tier_weights = {};
+      for (const k of ks) tier_weights[k] = Number(document.getElementById('rw_' + k).value || 0);
+      try {
+        const r = await api('POST', {
+          action: 'save_rarity_settings',
+          tier_weights,
+          catch_bonus_pct: Number(document.getElementById('catchBonusPct').value ?? 12),
+          bonus_puzzle_pct: Number(document.getElementById('bonusPuzzlePct').value ?? 12),
+          payout_mult: Number(document.getElementById('payoutMult').value ?? 0.75),
+          vision_model: document.getElementById('visionModelSel').value,
+        });
+        toast(r.msg);
+        loadData();
+      } catch (e) { toast(e.message, true); }
+    }
+    async function testVision() {
+      toast('Running live AI Vision test...');
+      try {
+        const r = await api('POST', { action: 'test_vision', model: document.getElementById('visionModelSel').value });
+        toast(r.msg);
+        loadData();
+      } catch (e) { toast(e.message, true); }
+    }
+    async function saveCatchSettings() { try { const r = await api('POST', { action:'save_catch_settings', catch_channel_id:catchChan.value.trim(), spawn_min_mins:Number(spawnMin.value||12), spawn_max_mins:Number(spawnMax.value||15) }); toast(r.msg || 'Saved'); loadData(); } catch(e){ toast(e.message,true); } }
+    async function syncEmojis() { toast('Uploading Mike\'s Fanclub emojis to bot...'); try { const r = await api('POST', { action:'sync_emojis' }); toast(r.msg); } catch(e){ toast(e.message,true); } }
     async function forceSpawn() { try { const r = await api('POST', { action:'force_spawn', channelId:catchChan.value.trim(), tier:forceTier.value, species:forceSpecies.value.trim() }); toast(r.msg); loadData(); } catch(e){ toast(e.message,true); } }
-    async function saveSpecies() { try { await api('POST', { action:'upsert_species', id:spId.value, name:spName.value, tier:spTier.value, power:Number(spPower.value), sell_value:Number(spVal.value), image_url:spImg.value, wiki_category:spWiki.value, caption:spCap.value, ai_prompt:spPrompt.value }); toast('Species saved'); loadData(); } catch(e){ toast(e.message,true); } }
+    function editSpecies(id) {
+      const s = (STATE.species || []).find(x => x.id === id); if (!s) return;
+      spId.value = s.id; spName.value = s.name; spTier.value = s.tier || 'common';
+      spPower.value = s.power || 10; spVal.value = s.sell_value || 40;
+      spImg.value = s.image_url || ''; spWiki.value = s.wiki_category || 'Category:Pet_rats';
+      spCap.value = s.caption || ''; spEnabled.value = s.enabled === false ? 'false' : 'true';
+      spScript.value = s.action_script || '';
+      spId.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      toast('Editing ' + s.name);
+    }
+    function clearSpeciesForm() { spId.value=''; spName.value=''; spImg.value=''; spCap.value=''; spScript.value=''; spEnabled.value='true'; }
+    async function saveSpecies() { try { await api('POST', { action:'upsert_species', id:spId.value, name:spName.value, tier:spTier.value, power:Number(spPower.value), sell_value:Number(spVal.value), image_url:spImg.value, wiki_category:spWiki.value, caption:spCap.value, enabled:spEnabled.value !== 'false', action_script:spScript.value }); toast('Species saved'); loadData(); } catch(e){ toast(e.message,true); } }
     async function delSpecies(id) { if (!confirm('Delete ' + id + '?')) return; try { await api('POST', { action:'delete_species', id }); toast('Deleted'); loadData(); } catch(e){ toast(e.message,true); } }
-    async function saveShopItem() { try { await api('POST', { action:'upsert_shop_item', id:shId.value, name:shName.value, category:shCat.value, price:Number(shPrice.value), stock:Number(shStock.value), description:shDesc.value, effect_key:shEffect.value, role_id:shRoleId.value }); toast('Shop item saved'); loadData(); } catch(e){ toast(e.message,true); } }
+
+    function editShop(id) {
+      const it = (STATE.shopItems || []).find(x => x.id === id); if (!it) return;
+      shId.value = it.id; shName.value = it.name; shCat.value = it.category || 'gear';
+      shPrice.value = it.price || 500; shStock.value = it.stock ?? -1;
+      shDesc.value = it.description || ''; shEffect.value = it.effect_key || 'script';
+      shRoleId.value = it.role_id || ''; shRestockQty.value = it.restock_qty || 0;
+      shRestockHrs.value = it.restock_hours || 0; shEnabled.value = it.enabled === false ? 'false' : 'true';
+      shScript.value = it.action_script || '';
+      shId.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      toast('Editing ' + it.name);
+    }
+    function clearShopForm() { shId.value=''; shName.value=''; shDesc.value=''; shRoleId.value=''; shScript.value=''; shStock.value='-1'; shRestockQty.value='0'; shRestockHrs.value='0'; shEnabled.value='true'; }
+    function presetScript(kind) {
+      if (kind === 'jackpot') shScript.value = 'chance 55% -> give_chips 500..1600\nchance 20% -> give_item mystery_crate 1\ngive_xp 120\nsay {user} cracked open a Gamble Box!';
+      else if (kind === 'lure') shScript.value = 'spawn_rodent rare\ngive_xp 100\nsay {user} dropped high-grade cheddar bait!';
+      else if (kind === 'buff') shScript.value = 'add_buff magnet 6h\nadd_buff decoy 1\nclear_cooldowns\nsay {user} went full turbo mode!';
+    }
+    async function saveShopItem() { try { await api('POST', { action:'upsert_shop_item', id:shId.value, name:shName.value, category:shCat.value, price:Number(shPrice.value), stock:Number(shStock.value), description:shDesc.value, effect_key:shEffect.value, role_id:shRoleId.value, restock_qty:Number(shRestockQty.value||0), restock_hours:Number(shRestockHrs.value||0), enabled:shEnabled.value !== 'false', action_script:shScript.value }); toast('Item saved'); loadData(); } catch(e){ toast(e.message,true); } }
+    async function restockShop(id, qty) { try { const r = await api('POST', { action:'restock_shop_item', id, stock:qty }); toast(r.msg); loadData(); } catch(e){ toast(e.message,true); } }
     async function delShop(id) { if (!confirm('Delete ' + id + '?')) return; try { await api('POST', { action:'delete_shop_item', id }); toast('Deleted'); loadData(); } catch(e){ toast(e.message,true); } }
-    async function toggleMaintenance() { try { await api('POST', { action:'maintenance', enabled:!STATE.settings?.maintenance }); toast('Toggled maintenance'); loadData(); } catch(e){ toast(e.message,true); } }
+    async function saveEconomySettings() { try { const r = await api('POST', { action:'save_economy_settings', cpi_enabled:cpiEnabled.value !== 'false', cpi_target_avg:Number(cpiTarget.value||2500) }); toast(r.msg); loadData(); } catch(e){ toast(e.message,true); } }
+    async function toggleMaintenance() { try { await api('POST', { action:'maintenance', enabled:!STATE.settings?.maintenance }); toast('Updated'); loadData(); } catch(e){ toast(e.message,true); } }
     async function toggleGame(game) { try { await api('POST', { action:'toggle_game', game }); toast('Toggled ' + game); loadData(); } catch(e){ toast(e.message,true); } }
     async function runShock() { try { const r = await api('POST', { action:'market_shock', stock:shockStock.value, pct:Number(shockPct.value||0) }); toast(r.msg); loadData(); } catch(e){ toast(e.message,true); } }
-    async function resetCrown() { try { await api('POST', { action:'reset_crown' }); toast('Crown reset to 2,000'); loadData(); } catch(e){ toast(e.message,true); } }
-    async function sendAnnounce() { try { await api('POST', { action:'announce', channelId:annChan.value.trim(), title:annTitle.value.trim(), message:annMsg.value.trim(), color:annColor.value.trim() }); annMsg.value=''; toast('Announcement posted'); } catch(e){ toast(e.message,true); } }
+    async function resetCrown() { try { await api('POST', { action:'reset_crown' }); toast('Crown reset'); loadData(); } catch(e){ toast(e.message,true); } }
+    async function sendAnnounce() { try { await api('POST', { action:'announce', channelId:annChan.value.trim(), title:annTitle.value.trim(), message:annMsg.value.trim() }); annMsg.value=''; toast('Posted'); } catch(e){ toast(e.message,true); } }
 
-    if (localStorage.getItem(KEY_STORE)) {
-      loadData().then(() => {
-        document.getElementById('loginView').classList.add('hidden');
-        document.getElementById('appView').classList.remove('hidden');
-        showTab('overview');
-      }).catch(() => localStorage.removeItem(KEY_STORE));
+
+    // =========================================================================
+    // COMMUNITY STUDIO ENGINE (Live Animated Canvas + Discord Mockup + APIs)
+    // =========================================================================
+    const SITE_BASE = 'https://mikefanonly.github.io/mikes-fanclub';
+    const ST_MASCOTS = {
+      mouse: SITE_BASE + '/emojis/232305-mouse.png',
+      king: SITE_BASE + '/emojis/ratking29.PNG',
+      dorime: SITE_BASE + '/emojis/mousedorime.PNG',
+      melon: SITE_BASE + '/emojis/ratmelon.png',
+      yeehaw: SITE_BASE + '/emojis/yeehawrat.PNG',
+      cool: SITE_BASE + '/emojis/rat81.PNG',
+    };
+    const ST_THEMES = {
+      'cheese-cave':   { tag: 'CHEESE CAVE',   stops: ['#2e1e0e', '#140d07', '#42270b'], head: ['#451a03', '#78350f', '#422006'], accent: '#ffb703', tape: 'rgba(255,183,3,0.78)' },
+      'midnight-rat':  { tag: 'MIDNIGHT RAT',  stops: ['#0f172a', '#1e1b4b', '#090d16'], head: ['#1e293b', '#312e81', '#1e1b4b'], accent: '#38bdf8', tape: 'rgba(56,189,248,0.75)' },
+      'golden-vault':  { tag: 'GOLDEN VAULT',  stops: ['#451a03', '#271204', '#78350f'], head: ['#78350f', '#b45309', '#78350f'], accent: '#ffe066', tape: 'rgba(251,191,36,0.78)' },
+      'toxic-cheese':  { tag: 'TOXIC CHEESE',  stops: ['#052e16', '#0a1912', '#064e3b'], head: ['#064e3b', '#047857', '#065f46'], accent: '#34d399', tape: 'rgba(52,211,153,0.75)' },
+      'crimson-chaos': { tag: 'CRIMSON CHAOS', stops: ['#450a0a', '#1f0914', '#2e1065'], head: ['#7f1d1d', '#991b1b', '#581c87'], accent: '#f43f5e', tape: 'rgba(244,63,94,0.75)' },
+      'royal-dorime':  { tag: 'ROYAL DORIME',  stops: ['#2e1065', '#170b2e', '#422006'], head: ['#4c1d95', '#6b21a8', '#78350f'], accent: '#c084fc', tape: 'rgba(192,132,252,0.75)' },
+      winter:          { tag: 'WINTER',        stops: ['#0f1b33', '#0d1324', '#261a0e'], head: ['#1e3a5f', '#1e293b', '#451a03'], accent: '#7dd3fc', tape: 'rgba(125,211,252,0.78)' },
+      spring:          { tag: 'SPRING',        stops: ['#24142b', '#150e1a', '#2e1d0d'], head: ['#6b2149', '#4a1d3d', '#6b3a0e'], accent: '#f9a8d4', tape: 'rgba(249,168,212,0.80)' },
+      summer:          { tag: 'SUMMER',        stops: ['#2e1e0e', '#140d07', '#42270b'], head: ['#451a03', '#78350f', '#422006'], accent: '#ffb703', tape: 'rgba(255,183,3,0.78)' },
+      autumn:          { tag: 'AUTUMN',        stops: ['#2b150b', '#160d09', '#3b1d0b'], head: ['#7c2d12', '#6b280e', '#451a03'], accent: '#fb923c', tape: 'rgba(251,146,60,0.78)' },
+      christmas:       { tag: 'CHRISTMAS',     stops: ['#0b2419', '#0a1711', '#330e0e'], head: ['#7f1d1d', '#14532d', '#7f1d1d'], accent: '#fde047', tape: 'rgba(220,38,38,0.75)' },
+      halloween:       { tag: 'HALLOWEEN',     stops: ['#24102e', '#140a1c', '#381808'], head: ['#4c1d95', '#581c87', '#7c2d12'], accent: '#fb923c', tape: 'rgba(249,115,22,0.75)' },
+      valentine:       { tag: "VALENTINE'S",   stops: ['#2b0e1e', '#170912', '#3b1224'], head: ['#831843', '#9d174d', '#500724'], accent: '#f472b6', tape: 'rgba(244,114,182,0.78)' },
+      newyear:         { tag: 'NEW YEAR',      stops: ['#0b1126', '#161d3d', '#2c220c'], head: ['#1e293b', '#312e81', '#422006'], accent: '#fde047', tape: 'rgba(56,189,248,0.75)' },
+      diwali:          { tag: 'DIWALI',        stops: ['#2b1608', '#170c06', '#381223'], head: ['#78350f', '#92400e', '#831843'], accent: '#fbbf24', tape: 'rgba(251,191,36,0.78)' },
+      holi:            { tag: 'HOLI',          stops: ['#241033', '#120c1f', '#0c2733'], head: ['#831843', '#6b21a8', '#155e75'], accent: '#22d3ee', tape: 'rgba(34,211,238,0.75)' },
+      lunar:           { tag: 'LUNAR NEW YEAR',stops: ['#2b0b0b', '#170707', '#451a03'], head: ['#7f1d1d', '#991b1b', '#78350f'], accent: '#facc15', tape: 'rgba(239,68,68,0.75)' },
+    };
+
+    const ST_IMG_CACHE = new Map();
+    function stImg(url) {
+      if (!url) return null;
+      if (!ST_IMG_CACHE.has(url)) {
+        const im = new Image();
+        im.crossOrigin = 'anonymous';
+        im.src = url;
+        ST_IMG_CACHE.set(url, im);
+      }
+      const im = ST_IMG_CACHE.get(url);
+      return im.complete && im.naturalWidth > 0 ? im : null;
     }
+
+    const STUDIO = {
+      gwEditId: null,
+      gwMediaId: '',
+      gwMediaUrl: '',
+      gwPreviewMode: 'poster',
+      evEditId: null,
+      evMediaId: '',
+      evMediaUrl: '',
+      rmEditId: null,
+      rmImageUrl: '',
+      raf: null,
+    };
+
+    function stHexRgba(hex, a) {
+      const c = /^#[0-9a-f]{6}$/i.test(hex || '') ? hex : '#ffb703';
+      return `rgba(${parseInt(c.slice(1,3),16)},${parseInt(c.slice(3,5),16)},${parseInt(c.slice(5,7),16)},${a})`;
+    }
+    function stRR(c, x, y, w, h, r) {
+      const rad = Math.min(r, w / 2, h / 2);
+      c.beginPath(); c.moveTo(x + rad, y); c.lineTo(x + w - rad, y); c.quadraticCurveTo(x + w, y, x + w, y + rad);
+      c.lineTo(x + w, y + h - rad); c.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+      c.lineTo(x + rad, y + h); c.quadraticCurveTo(x, y + h, x, y + h - rad);
+      c.lineTo(x, y + rad); c.quadraticCurveTo(x, y, x + rad, y); c.closePath();
+    }
+    function stCover(c, im, x, y, w, h) {
+      const sc = Math.max(w / im.width, h / im.height);
+      const dw = im.width * sc, dh = im.height * sc;
+      c.drawImage(im, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    }
+    function stStar(c, cx, cy, r, col, a) {
+      c.save(); c.globalAlpha = a; c.translate(cx, cy); c.fillStyle = col; c.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2;
+        c.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+        c.lineTo(Math.cos(ang + Math.PI / 4) * r * 0.28, Math.sin(ang + Math.PI / 4) * r * 0.28);
+      }
+      c.closePath(); c.fill(); c.restore();
+    }
+    function stCheese(c, cx, cy, size, t) {
+      const ph = t * Math.PI * 2, sx = Math.cos(ph), s = size / 64;
+      c.save(); c.translate(cx, cy + Math.sin(ph * 2) * 3);
+      c.scale(s * (Math.abs(sx) < 0.16 ? (sx >= 0 ? 0.16 : -0.16) : sx), s);
+      c.translate(-32, -32);
+      c.beginPath(); c.moveTo(6, 34); c.lineTo(48, 11); c.lineTo(58, 28); c.lineTo(58, 49);
+      c.quadraticCurveTo(58, 54, 52, 54); c.lineTo(10, 54); c.quadraticCurveTo(6, 54, 6, 49); c.closePath();
+      c.fillStyle = '#FFB703'; c.fill();
+      c.beginPath(); c.moveTo(6, 34); c.lineTo(48, 11); c.lineTo(58, 28); c.lineTo(10, 36); c.closePath();
+      c.fillStyle = '#FFE066'; c.fill();
+      c.fillStyle = '#D97706'; c.beginPath(); c.arc(22, 43, 4.8, 0, Math.PI * 2); c.arc(40, 41, 6.2, 0, Math.PI * 2); c.fill();
+      c.restore();
+    }
+    function stResolveTheme(k) {
+      if (k && k !== 'auto' && ST_THEMES[k]) return ST_THEMES[k];
+      const m = new Date().getMonth() + 1;
+      return m === 12 || m <= 2 ? ST_THEMES.winter : m <= 5 ? ST_THEMES.spring : m >= 9 ? ST_THEMES.autumn : ST_THEMES.summer;
+    }
+    function stWrap(c, txt, maxW, maxLines) {
+      const words = String(txt || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+      const out = []; let ln = '';
+      for (const w of words) {
+        const test = ln ? ln + ' ' + w : w;
+        if (c.measureText(test).width > maxW && ln) {
+          out.push(ln); ln = w;
+          if (out.length === maxLines - 1) break;
+        } else ln = test;
+      }
+      if (ln) out.push(ln);
+      return out.slice(0, maxLines);
+    }
+    function stFit(c, txt, maxW, startSz, minSz) {
+      let sz = startSz; const str = String(txt || '');
+      c.font = `800 ${sz}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      while (sz > minSz && c.measureText(str).width > maxW) { sz -= 1; c.font = `800 ${sz}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`; }
+      let out = str;
+      while (out.length > 3 && c.measureText(out).width > maxW) out = out.slice(0, -2) + '...';
+      return out;
+    }
+
+    function drawStudioPoster(canvas, cfg, now) {
+      const t = (now % 1150) / 1150, phase = t * Math.PI * 2;
+      const theme = stResolveTheme(cfg.theme);
+      const accent = cfg.accent || theme.accent;
+      const artImg = cfg.mediaUrl ? stImg(cfg.mediaUrl) : null;
+      const masImg = cfg.mascot && cfg.mascot !== 'none' ? stImg(ST_MASCOTS[cfg.mascot]) : null;
+      const ctx = canvas.getContext('2d');
+
+      if (cfg.winnerPreview) {
+        const multi = cfg.winnerPreview === 'winner3';
+        const W = 680, H = multi ? 350 : 320;
+        if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+        ctx.clearRect(0, 0, W, H);
+        ctx.save(); stRR(ctx, 4, 4, W - 8, H - 8, 24); ctx.clip();
+        const bg = ctx.createLinearGradient(0, 0, W, H);
+        bg.addColorStop(0, '#382108'); bg.addColorStop(0.5, '#140d07'); bg.addColorStop(1, '#4a2706');
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+        const sp = 30, sh = t * sp;
+        ctx.strokeStyle = 'rgba(255,224,102,0.12)'; ctx.lineWidth = 2;
+        for (let i = -H - sp; i < W + H + sp; i += sp) { ctx.beginPath(); ctx.moveTo(i + sh, 0); ctx.lineTo(i + sh - 140, H); ctx.stroke(); }
+
+        const hg = ctx.createLinearGradient(0, 0, W, 0);
+        hg.addColorStop(0, '#78350f'); hg.addColorStop(0.5, '#b45309'); hg.addColorStop(1, '#78350f');
+        ctx.fillStyle = hg;
+        ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(W,0); ctx.lineTo(W,47);
+        ctx.quadraticCurveTo(W*0.85,57,W*0.72,47); ctx.quadraticCurveTo(W*0.56,38,W*0.42,49);
+        ctx.quadraticCurveTo(W*0.25,58,W*0.12,47); ctx.quadraticCurveTo(W*0.05,42,0,49); ctx.closePath();
+        ctx.fill(); ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 2.2; ctx.stroke();
+
+        ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = '#fff3b0'; ctx.font = '800 16px sans-serif';
+        ctx.fillText(multi ? 'GIVEAWAY WINNERS (3)!' : 'GIVEAWAY WINNER!', 24, 24);
+        const av = stImg(STATE?.staffUser?.avatar || (SITE_BASE + '/pfp.jpg')) || stImg(SITE_BASE + '/pfp.jpg');
+        const king = stImg(ST_MASCOTS.king);
+
+        if (!multi) {
+          const avX = 34, avY = 86, avS = 176;
+          ctx.save(); stRR(ctx, avX, avY, avS, avS, 30); ctx.clip();
+          if (av) stCover(ctx, av, avX, avY, avS, avS); else { ctx.fillStyle = '#24190d'; ctx.fillRect(avX, avY, avS, avS); }
+          ctx.restore();
+          stRR(ctx, avX - 2, avY - 2, avS + 4, avS + 4, 32); ctx.lineWidth = 4.5; ctx.strokeStyle = '#ffe066'; ctx.stroke();
+          stStar(ctx, avX + 12, avY + 12, 8, '#ffe066', 0.4 + 0.6 * Math.abs(Math.sin(phase)));
+          const rx = 236, rw = W - rx - 28;
+          ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#ffe066'; ctx.font = '800 12.5px sans-serif';
+          ctx.fillText(String(cfg.title || 'GIVEAWAY').toUpperCase().slice(0, 32), rx, 108);
+          ctx.fillStyle = '#fff8eb'; ctx.fillText(stFit(ctx, STATE?.staffUser?.username || 'Winner', rw, 34, 20), rx, 150);
+          stRR(ctx, rx, 168, rw, 98, 16); ctx.fillStyle = 'rgba(0,0,0,0.46)'; ctx.fill();
+          ctx.strokeStyle = 'rgba(255,224,102,0.52)'; ctx.lineWidth = 1.6; ctx.stroke();
+          ctx.fillStyle = '#bfa98e'; ctx.font = '800 11.5px sans-serif'; ctx.fillText('PRIZE WON', rx + 16, 192);
+          ctx.fillStyle = '#ffe066'; ctx.fillText(stFit(ctx, cfg.boxValue || 'PRIZE', rw - 82, 22, 14), rx + 16, 226);
+          ctx.fillStyle = '#a7f3d0'; ctx.font = '700 12px sans-serif'; ctx.fillText('Claim your prize from the host!', rx + 16, 250);
+          if (king) ctx.drawImage(king, rx + rw - 58, 190 - Math.abs(Math.sin(phase)) * 5, 48, 48);
+          stCheese(ctx, 122, 286, 30, t);
+        } else {
+          ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff8eb';
+          ctx.fillText(stFit(ctx, `${String(cfg.title || 'GIVEAWAY').toUpperCase()} | ${cfg.boxValue || 'PRIZE'}`, W - 56, 18, 13), W / 2, 86);
+          const names = [STATE?.staffUser?.username || 'Winner 1', 'Rat Friend 2', 'Rat Friend 3'];
+          names.forEach((nm, idx) => {
+            const cx = 140 + idx * 200, ay = 116, avS = 112;
+            ctx.save(); stRR(ctx, cx - avS / 2, ay, avS, avS, 22); ctx.clip();
+            if (av) stCover(ctx, av, cx - avS / 2, ay, avS, avS); else { ctx.fillStyle = '#24190d'; ctx.fillRect(cx - avS / 2, ay, avS, avS); }
+            ctx.restore();
+            stRR(ctx, cx - avS / 2 - 2, ay - 2, avS + 4, avS + 4, 24); ctx.lineWidth = 3.5;
+            ctx.strokeStyle = idx % 2 === 0 ? '#ffe066' : '#38bdf8'; ctx.stroke();
+            ctx.fillStyle = '#fff8eb'; ctx.fillText(stFit(ctx, nm, 180, 15, 11), cx, ay + avS + 24);
+          });
+          ctx.fillStyle = '#ffe066'; ctx.font = '800 13.5px sans-serif';
+          ctx.fillText('CONGRATS TO ALL OUR WINNERS!', W / 2, H - 28);
+          if (king) ctx.drawImage(king, 22, H - 66 - Math.abs(Math.sin(phase)) * 4, 44, 44);
+          stCheese(ctx, W - 44, H - 40, 32, t);
+        }
+        const sx = -160 + t * (W + 320), holo = ctx.createLinearGradient(sx - 75, 0, sx + 75, H);
+        holo.addColorStop(0, 'rgba(255,255,255,0)'); holo.addColorStop(0.3, 'rgba(244,114,182,0.2)');
+        holo.addColorStop(0.5, 'rgba(255,240,140,0.34)'); holo.addColorStop(0.7, 'rgba(56,189,248,0.2)'); holo.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = holo; ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+        stRR(ctx, 4, 4, W - 8, H - 8, 24); ctx.lineWidth = 5;
+        const bgd = ctx.createLinearGradient(Math.sin(phase) * 160, 0, W + Math.sin(phase) * 160, H);
+        bgd.addColorStop(0, '#ffe066'); bgd.addColorStop(0.35, '#f472b6'); bgd.addColorStop(0.7, '#38bdf8'); bgd.addColorStop(1, '#ffe066');
+        ctx.strokeStyle = bgd; ctx.stroke();
+        return;
+      }
+
+      if (cfg.template === 'journal') {
+        const W = 580, H = artImg ? 640 : 540;
+        if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+        ctx.clearRect(0, 0, W, H);
+        ctx.save(); stRR(ctx, 4, 4, W - 8, H - 8, 24); ctx.clip();
+        const cover = ctx.createLinearGradient(0, 0, W, H);
+        cover.addColorStop(0, theme.head[0]); cover.addColorStop(0.5, theme.head[1]); cover.addColorStop(1, theme.head[2]);
+        ctx.fillStyle = cover; ctx.fillRect(0, 0, W, H);
+        stRR(ctx, 20, 14, W - 40, H - 28, 18);
+        const paper = ctx.createLinearGradient(0, 14, 0, H - 14);
+        paper.addColorStop(0, '#FFFDF5'); paper.addColorStop(1, '#FEF3C7');
+        ctx.fillStyle = paper; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = accent; ctx.stroke();
+        ctx.strokeStyle = 'rgba(217,155,60,0.25)'; ctx.lineWidth = 1.5;
+        for (let y = 96; y < H - 30; y += 38) { ctx.beginPath(); ctx.moveTo(72, y); ctx.lineTo(W - 32, y); ctx.stroke(); }
+        ctx.strokeStyle = 'rgba(251,113,133,0.42)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(72, 16); ctx.lineTo(72, H - 16); ctx.stroke();
+        for (let ry = 52; ry < H - 36; ry += 48) {
+          ctx.fillStyle = '#92400E'; ctx.beginPath(); ctx.arc(46, ry, 7, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#FBBF24'; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(12, ry); ctx.lineTo(44, ry); ctx.stroke();
+        }
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = '800 12.5px sans-serif';
+        const pw = Math.min(280, ctx.measureText(cfg.topTag).width + 26);
+        stRR(ctx, 88, 32, pw, 28, 14); ctx.fillStyle = accent; ctx.fill();
+        ctx.fillStyle = '#1c1005'; ctx.fillText(cfg.topTag, 101, 46.5);
+        ctx.font = '800 11.5px sans-serif';
+        const sw = ctx.measureText(theme.tag).width + 22;
+        stRR(ctx, W - sw - 36, 32, sw, 28, 14); ctx.fillStyle = 'rgba(120,53,15,0.10)'; ctx.fill();
+        ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = '#78350F'; ctx.fillText(theme.tag, W - sw - 25, 46.5);
+
+        let curY = 82;
+        if (artImg) {
+          const fw = W - 134, fh = 176, fx = 88, fy = curY + 8;
+          stRR(ctx, fx - 6, fy - 6, fw + 12, fh + 16, 12); ctx.fillStyle = '#fff'; ctx.fill();
+          ctx.strokeStyle = '#E7C98F'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.save(); stRR(ctx, fx, fy, fw, fh, 8); ctx.clip(); stCover(ctx, artImg, fx, fy, fw, fh); ctx.restore();
+          ctx.fillStyle = theme.tape; ctx.fillRect(fx + fw / 2 - 42, fy - 15, 84, 18);
+          curY += fh + 36;
+        } else curY += 16;
+
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = cfg.textCol === '#fff8eb' ? '#1c1205' : cfg.textCol;
+        ctx.font = '900 30px sans-serif';
+        const tLines = stWrap(ctx, (cfg.title || 'TITLE').toUpperCase(), W - 130, 2);
+        tLines.forEach((ln, i) => ctx.fillText(ln, 88, curY + 26 + i * 36));
+        curY += tLines.length * 36 + 14;
+        if (cfg.subtitle) {
+          ctx.fillStyle = '#78350F'; ctx.font = '700 15.5px sans-serif';
+          const dLines = stWrap(ctx, cfg.subtitle, W - 130, 2);
+          dLines.forEach((ln, i) => ctx.fillText(ln, 88, curY + 14 + i * 22));
+          curY += dLines.length * 22 + 18;
+        }
+        stRR(ctx, 88, curY, W - 126, 104, 16); ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fill();
+        ctx.strokeStyle = accent; ctx.lineWidth = 2.4; ctx.stroke();
+        ctx.fillStyle = '#B45309'; ctx.font = '800 12.5px sans-serif'; ctx.fillText(cfg.boxLabel, 106, curY + 28);
+        ctx.fillStyle = '#1c1205'; ctx.fillText(stFit(ctx, cfg.boxValue, W - 162, 24, 15), 106, curY + 64);
+        ctx.fillStyle = '#78350F'; ctx.font = '700 13px sans-serif'; ctx.fillText(cfg.footerNote, 106, curY + 90);
+        const botY = H - 56;
+        ctx.fillStyle = '#92400E'; ctx.font = '800 14px sans-serif'; ctx.fillText(cfg.ctaText, 88, botY + 8);
+        if (masImg) {
+          const hop = Math.abs(Math.sin(phase)) * 6;
+          ctx.save(); ctx.translate(W - 76, botY - 8 - hop); ctx.rotate(Math.sin(phase * 2) * 0.1);
+          ctx.drawImage(masImg, -34, -34, 68, 68); ctx.restore();
+        }
+        stCheese(ctx, W - 146, botY - 2, 36, t);
+        if (cfg.foil !== 'off') {
+          const sx = -160 + t * (W + 320), holo = ctx.createLinearGradient(sx - 75, 0, sx + 75, H);
+          holo.addColorStop(0, 'rgba(255,255,255,0)'); holo.addColorStop(0.5, 'rgba(255,224,102,0.22)'); holo.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = holo; ctx.fillRect(0, 0, W, H);
+        }
+        ctx.restore();
+        stRR(ctx, 4, 4, W - 8, H - 8, 24); ctx.lineWidth = 4.2; ctx.strokeStyle = accent; ctx.stroke();
+        return;
+      }
+
+      // Dark Ratbellion Foil Template
+      const W = 680, H = artImg ? 450 : 350;
+      if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+      ctx.clearRect(0, 0, W, H);
+      ctx.save(); stRR(ctx, 4, 4, W - 8, H - 8, 24); ctx.clip();
+      const bg = ctx.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, theme.stops[0]); bg.addColorStop(0.55, theme.stops[1]); bg.addColorStop(1, theme.stops[2]);
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+      if (artImg) {
+        ctx.save(); ctx.globalAlpha = 0.22; stCover(ctx, artImg, 0, 0, W, H); ctx.restore();
+        ctx.fillStyle = `rgba(10,7,4,${(cfg.dim / 100).toFixed(2)})`; ctx.fillRect(0, 0, W, H);
+      }
+      if (cfg.pattern === 'stripes') {
+        const sp = 30, sh = t * sp; ctx.strokeStyle = stHexRgba(accent, 0.12); ctx.lineWidth = 2;
+        for (let i = -H - sp; i < W + H + sp; i += sp) { ctx.beginPath(); ctx.moveTo(i + sh, 0); ctx.lineTo(i + sh - 150, H); ctx.stroke(); }
+      } else if (cfg.pattern === 'grid') {
+        const st = 30, sh = t * st; ctx.strokeStyle = stHexRgba(accent, 0.12); ctx.lineWidth = 1;
+        for (let gx = -st + sh; gx < W + st; gx += st) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke(); }
+        for (let gy = -st + sh; gy < H + st; gy += st) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+      } else if (cfg.pattern === 'bubbles') {
+        ctx.fillStyle = stHexRgba(accent, 0.10); ctx.strokeStyle = stHexRgba(accent, 0.22); ctx.lineWidth = 1.5;
+        [[0.1,0.22,20],[0.88,0.18,16],[0.22,0.8,26],[0.76,0.68,18]].forEach(([px,py,r]) => {
+          const cy = ((py * H) - t * 34 + H) % H, cx = px * W + Math.sin(phase + r) * 6;
+          ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        });
+      } else if (cfg.pattern === 'scanlines') {
+        const sh = Math.floor(t * 8); ctx.fillStyle = stHexRgba(accent, 0.14);
+        for (let sy = sh; sy < H; sy += 8) ctx.fillRect(0, sy, W, 2);
+      }
+
+      const hg = ctx.createLinearGradient(0, 0, W, 0);
+      hg.addColorStop(0, theme.head[0]); hg.addColorStop(0.5, theme.head[1]); hg.addColorStop(1, theme.head[2]);
+      ctx.fillStyle = hg;
+      ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(W,0); ctx.lineTo(W,47);
+      ctx.quadraticCurveTo(W*0.85,57,W*0.72,47); ctx.quadraticCurveTo(W*0.56,38,W*0.42,49);
+      ctx.quadraticCurveTo(W*0.25,58,W*0.12,47); ctx.quadraticCurveTo(W*0.05,42,0,49); ctx.closePath();
+      ctx.fill(); ctx.strokeStyle = accent; ctx.lineWidth = 2.2; ctx.stroke();
+
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = '#fff8eb'; ctx.font = '800 15.5px sans-serif';
+      ctx.fillText(cfg.topTag, 24, 24);
+      ctx.font = '800 11.5px sans-serif'; const pw = ctx.measureText(theme.tag).width + 22;
+      stRR(ctx, W - pw - 20, 11, pw, 25, 12.5); ctx.fillStyle = 'rgba(0,0,0,0.48)'; ctx.fill();
+      ctx.strokeStyle = accent; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.textAlign = 'center'; ctx.fillStyle = '#ffe066'; ctx.fillText(theme.tag, W - pw / 2 - 20, 24);
+
+      let curY = 74;
+      if (artImg) {
+        const ax = 28, ay = 68, aw = W - 56, ah = 152;
+        ctx.save(); stRR(ctx, ax, ay, aw, ah, 18); ctx.clip(); stCover(ctx, artImg, ax, ay, aw, ah); ctx.restore();
+        stRR(ctx, ax, ay, aw, ah, 18); ctx.lineWidth = 2.4; ctx.strokeStyle = stHexRgba(accent, 0.78); ctx.stroke();
+        stStar(ctx, ax + 14, ay + 14, 6.5, '#ffe066', 0.4 + 0.6 * Math.abs(Math.sin(phase)));
+        curY = ay + ah + 20;
+      }
+
+      const maxW = W - (masImg ? 156 : 64);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = cfg.textCol || '#fff8eb';
+      ctx.fillText(stFit(ctx, (cfg.title || 'TITLE').toUpperCase(), maxW, 30, 19), 28, curY + 24);
+      if (cfg.subtitle) {
+        ctx.fillStyle = '#e6d5bf'; ctx.font = '700 14px sans-serif';
+        ctx.fillText(stWrap(ctx, cfg.subtitle, maxW, 1)[0] || '', 28, curY + 48);
+      }
+      const boxY = curY + (cfg.subtitle ? 64 : 42), boxW = W - (masImg ? 156 : 56);
+      stRR(ctx, 28, boxY, boxW, 92, 16); ctx.fillStyle = 'rgba(0,0,0,0.46)'; ctx.fill();
+      ctx.strokeStyle = stHexRgba(accent, 0.65); ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.fillStyle = accent; ctx.font = '800 11.5px sans-serif'; ctx.fillText(cfg.boxLabel, 44, boxY + 24);
+      ctx.fillStyle = '#ffe066'; ctx.fillText(stFit(ctx, cfg.boxValue, boxW - 32, 23, 14), 44, boxY + 56);
+      ctx.fillStyle = '#bfa98e'; ctx.font = '700 12px sans-serif'; ctx.fillText(cfg.footerNote, 44, boxY + 79);
+
+      if (masImg) {
+        const mx = W - 76, hop = Math.abs(Math.sin(phase)) * 6;
+        ctx.save(); ctx.translate(mx, boxY + 24 - hop); ctx.rotate(Math.sin(phase * 2) * 0.11);
+        ctx.drawImage(masImg, -36, -36, 72, 72); ctx.restore();
+        stCheese(ctx, mx, boxY + 84, 34, t);
+      }
+      ctx.fillStyle = stHexRgba(accent, 0.92); ctx.font = '800 12.5px sans-serif'; ctx.fillText(cfg.ctaText, 28, H - 36);
+      ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(255,248,235,0.52)'; ctx.font = '700 10.5px sans-serif'; ctx.fillText("MIKE'S FANCLUB", W - 24, H - 36);
+
+      if (cfg.foil === 'laser') {
+        const sy = -40 + t * (H + 80); ctx.fillStyle = stHexRgba(accent, 0.85); ctx.fillRect(0, sy, W, 2.5);
+      } else if (cfg.foil !== 'off') {
+        const sx = -160 + t * (W + 320), holo = ctx.createLinearGradient(sx - 75, 0, sx + 75, H);
+        holo.addColorStop(0, 'rgba(255,255,255,0)');
+        if (cfg.foil === 'rainbow') {
+          holo.addColorStop(0.28, 'rgba(244,114,182,0.2)'); holo.addColorStop(0.5, 'rgba(255,240,140,0.34)'); holo.addColorStop(0.72, 'rgba(56,189,248,0.2)');
+        } else holo.addColorStop(0.5, 'rgba(255,232,140,0.24)');
+        holo.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = holo; ctx.fillRect(0, 0, W, H);
+      }
+      ctx.restore();
+      stRR(ctx, 4, 4, W - 8, H - 8, 24); ctx.lineWidth = cfg.foil === 'rainbow' ? 5 : 4.2;
+      const bGrad = ctx.createLinearGradient(Math.sin(phase) * 160, 0, W + Math.sin(phase) * 160, H);
+      if (cfg.foil === 'rainbow') { bGrad.addColorStop(0,'#ffe066'); bGrad.addColorStop(0.35,'#f472b6'); bGrad.addColorStop(0.7,'#38bdf8'); bGrad.addColorStop(1,'#ffe066'); }
+      else { bGrad.addColorStop(0,'#fb8500'); bGrad.addColorStop(0.5,'#ffe066'); bGrad.addColorStop(1,accent); }
+      ctx.strokeStyle = bGrad; ctx.stroke();
+    }
+
+    function getGwPreviewCfg() {
+      const mystery = document.getElementById('gwMystery').checked;
+      const winners = Math.max(1, Number(document.getElementById('gwWinners').value || 1));
+      return {
+        template: document.getElementById('gwTemplate').value,
+        theme: document.getElementById('gwTheme').value,
+        pattern: document.getElementById('gwPattern').value,
+        foil: document.getElementById('gwFoil').value,
+        mascot: document.getElementById('gwMascot').value,
+        accent: document.getElementById('gwAccent').value,
+        textCol: document.getElementById('gwTextCol').value,
+        dim: Number(document.getElementById('gwDim').value || 42),
+        mediaUrl: STUDIO.gwMediaUrl,
+        winnerPreview: STUDIO.gwPreviewMode === 'poster' ? '' : STUDIO.gwPreviewMode,
+        topTag: mystery ? 'MYSTERY GIVEAWAY' : 'COMMUNITY GIVEAWAY',
+        title: document.getElementById('gwTitle').value.trim() || 'WEEKEND CHEESE DROP',
+        subtitle: document.getElementById('gwDesc').value.trim() || 'A little something for the community',
+        boxLabel: mystery ? 'MYSTERY REWARD' : 'THE PRIZE',
+        boxValue: mystery ? 'HIDDEN UNTIL TIMER ENDS' : (document.getElementById('gwReward').value.trim() || '5,000 CHEESE CHIPS'),
+        footerNote: `${winners} WINNER SLOT${winners === 1 ? '' : 'S'}`,
+        ctaText: 'TAP ENTER BELOW TO JOIN',
+      };
+    }
+
+    function getEvPreviewCfg() {
+      const mode = document.getElementById('evMode').value;
+      return {
+        template: document.getElementById('evTemplate').value,
+        theme: document.getElementById('evTheme').value,
+        pattern: document.getElementById('evPattern').value,
+        foil: document.getElementById('evFoil').value,
+        mascot: document.getElementById('evMascot').value,
+        accent: document.getElementById('evAccent').value,
+        textCol: document.getElementById('evTextCol').value,
+        dim: Number(document.getElementById('evDim').value || 42),
+        mediaUrl: STUDIO.evMediaUrl,
+        topTag: mode === 'festival' ? 'FESTIVAL | LIVE NOW' : mode === 'live' ? 'LIVE EVENT | UPCOMING' : 'CONTEST | ENTRIES OPEN',
+        title: document.getElementById('evTitle').value.trim() || (mode === 'festival' ? 'SERVER FESTIVAL' : mode === 'live' ? 'COMMUNITY NIGHT' : 'FANART CONTEST'),
+        subtitle: document.getElementById('evDesc').value.trim() || 'Join in and have fun with the server!',
+        boxLabel: mode === 'contest' ? 'CONTEST PRIZE' : mode === 'festival' ? 'FESTIVAL GOAL' : 'EVENT LOCATION',
+        boxValue: mode === 'contest'
+          ? (document.getElementById('evPrize').value.trim() || 'COMMUNITY ENTRIES WELCOME')
+          : mode === 'festival'
+            ? `COLLECT ${document.getElementById('evStamps').value || 3} STAMPS`
+            : (document.getElementById('evLoc').value.trim() || 'DISCORD SERVER'),
+        footerNote: mode === 'contest' ? `${document.getElementById('evVoteMode').value.toUpperCase()} JUDGING` : mode === 'festival' ? 'SERVER-WIDE FESTIVAL' : 'COMMUNITY HANGOUT',
+        ctaText: mode === 'live' ? 'TAP GOING OR MAYBE BELOW TO RSVP' : mode === 'festival' ? 'JOIN THE FESTIVAL & COLLECT STAMPS' : 'TAP SUBMIT ENTRY BELOW TO COMPETE',
+      };
+    }
+
+    function startStudioPreviewLoop() {
+      if (STUDIO.raf) return;
+      function loop(now) {
+        if (CUR_TAB === 'giveaways') {
+          const c = document.getElementById('gwCanvas');
+          if (c) drawStudioPoster(c, getGwPreviewCfg(), now);
+          STUDIO.raf = requestAnimationFrame(loop);
+        } else if (CUR_TAB === 'events') {
+          const c = document.getElementById('evCanvas');
+          if (c) drawStudioPoster(c, getEvPreviewCfg(), now);
+          STUDIO.raf = requestAnimationFrame(loop);
+        } else {
+          STUDIO.raf = null;
+        }
+      }
+      STUDIO.raf = requestAnimationFrame(loop);
+    }
+
+    function setGwPreviewMode(m) {
+      STUDIO.gwPreviewMode = m;
+      document.getElementById('gwPrevModePoster').classList.toggle('on', m === 'poster');
+      document.getElementById('gwPrevModeWin1').classList.toggle('on', m === 'winner1');
+      document.getElementById('gwPrevModeWin3').classList.toggle('on', m === 'winner3');
+      syncGwPreview();
+    }
+
+    function roleName(id) {
+      const r = (STATE?.roles || []).find(x => x.id === id);
+      return r ? '@' + r.name : '';
+    }
+    function chanName(id) {
+      const c = (STATE?.channels || []).find(x => x.id === id);
+      return c ? '#' + c.name : '#channel';
+    }
+
+    function syncGwPreview() {
+      const out = document.getElementById('gwOutside').value.trim();
+      const accent = document.getElementById('gwAccent').value || '#ffb703';
+      const req = document.getElementById('gwReqRole').value;
+      const excl = document.getElementById('gwExclRole').value;
+      const bonus = document.getElementById('gwBonusRole').value;
+      const exStaff = document.getElementById('gwExStaff').checked;
+      const showPart = document.getElementById('gwShowPart').checked;
+      const dur = document.getElementById('gwDuration').value.trim() || '2d';
+      const ch = document.getElementById('gwChannel').value;
+
+      const rules = [];
+      if (req) rules.push('needs ' + roleName(req));
+      if (excl) rules.push('excludes ' + roleName(excl));
+      if (exStaff) rules.push('no staff entries');
+      if (bonus) rules.push('bonus: ' + roleName(bonus) + ' (2x)');
+
+      const mock = document.getElementById('gwDiscordMock');
+      if (STUDIO.gwPreviewMode !== 'poster') {
+        mock.innerHTML = `<div class="dc-mock-out">🎉 <b>Congratulations @Winner!</b> You won <b>${esc(document.getElementById('gwReward').value.trim() || 'Prize')}</b>!</div>
+          <div class="dc-mock-card" style="border-left-color:#ffe066"><div><b>Prize:</b> ${esc(document.getElementById('gwReward').value.trim() || 'Prize')} | <b>Host:</b> @${esc(STATE?.staffUser?.username || 'You')}</div><div class="dc-mock-meta">Paired with the animated Winner Celebration Card above + real Discord winner ping!</div></div>`;
+        return;
+      }
+      mock.innerHTML = `
+        ${out ? `<div class="dc-mock-out">${esc(out)}</div>` : ''}
+        <div class="dc-mock-card" style="border-left-color:${esc(accent)}">
+          <div><b>Host:</b> @${esc(STATE?.staffUser?.username || 'You')}</div>
+          ${rules.length ? `<div class="dc-mock-meta">${esc(rules.join(' | '))}</div>` : ''}
+          <div class="dc-mock-meta">Ends in ${esc(dur)} • Posting in ${esc(chanName(ch))}</div>
+        </div>
+        <div class="dc-mock-btns">
+          <span class="dc-mock-btn blurple">Enter</span>
+          ${showPart ? '<span class="dc-mock-btn">Participants (0)</span>' : ''}
+        </div>`;
+    }
+
+    function syncEvPreview() {
+      const mode = document.getElementById('evMode').value;
+      document.getElementById('evModeBadge').textContent = mode.toUpperCase();
+      const out = document.getElementById('evOutside').value.trim();
+      const accent = document.getElementById('evAccent').value || '#c084fc';
+      const autoCat = document.getElementById('evAutoCat').checked;
+      const annCh = autoCat ? document.getElementById('evAnnCh').value : document.getElementById('evMainCh').value;
+      const afterCat = (STATE?.categories || []).find(c => c.id === document.getElementById('evAfterCat').value);
+      const acc = document.getElementById('evAccessRole').value;
+      const excl = document.getElementById('evExclRole').value;
+      const exStaff = document.getElementById('evExStaff').checked;
+
+      const lines = [];
+      if (mode === 'contest') {
+        lines.push(`<b>Judging:</b> ${esc(document.getElementById('evVoteMode').value)}${document.getElementById('evAnon').checked ? ' (anonymous)' : ''}`);
+        lines.push(`<b>Submit entries:</b> ${autoCat ? '#slug-submit (auto-created)' : 'Submit Entry button'}`);
+      } else if (mode === 'festival') {
+        lines.push(`<b>Stamp card:</b> collect ${esc(document.getElementById('evStamps').value || 3)} stamps`);
+      } else {
+        const loc = document.getElementById('evLoc').value.trim();
+        if (loc) lines.push(`<b>Where:</b> ${esc(loc)}`);
+        lines.push(`<b>Going (0):</b> none yet`);
+      }
+      lines.push(`<b>Host:</b> @${esc(STATE?.staffUser?.username || 'You')}`);
+      const meta = [];
+      if (autoCat) meta.push(`Auto-category under "${afterCat ? afterCat.name : 'THE BURROW'}"`);
+      meta.push(`Announcement in ${chanName(annCh)}`);
+      if (acc) meta.push('access: ' + roleName(acc));
+      if (excl) meta.push('excluded: ' + roleName(excl));
+      if (exStaff) meta.push('staff excluded');
+
+      const btns = mode === 'contest'
+        ? '<span class="dc-mock-btn blurple">Submit Entry</span>'
+        : mode === 'festival'
+          ? '<span class="dc-mock-btn blurple">Join festival</span><span class="dc-mock-btn">My stamps</span>'
+          : '<span class="dc-mock-btn green">Going (0)</span><span class="dc-mock-btn">Maybe (0)</span><span class="dc-mock-btn red">Can\'t go</span><span class="dc-mock-btn">Start thread</span>';
+
+      document.getElementById('evDiscordMock').innerHTML = `
+        ${out ? `<div class="dc-mock-out">${esc(out)}</div>` : ''}
+        <div class="dc-mock-card" style="border-left-color:${esc(accent)}">
+          ${lines.map(l => `<div>${l}</div>`).join('')}
+          <div class="dc-mock-meta">${esc(meta.join(' | '))}</div>
+        </div>
+        <div class="dc-mock-btns">${btns}</div>`;
+    }
+
+    function syncRmPreview() {
+      const ch = document.getElementById('rmChannel').value;
+      const role = document.getElementById('rmPingRole').value;
+      const title = document.getElementById('rmTitle').value.trim();
+      const msg = document.getElementById('rmMsg').value.trim() || 'Your reminder message will appear here...';
+      const when = document.getElementById('rmWhen').value;
+      document.getElementById('rmDiscordMock').innerHTML = `
+        ${role ? `<div class="dc-mock-out" style="color:#c9cdfb">${esc(roleName(role))}</div>` : ''}
+        <div class="dc-mock-card" style="border-left-color:#38bdf8">
+          ${title ? `<div style="font-weight:800;font-size:14px;margin-bottom:4px">${esc(title)}</div>` : ''}
+          <div style="white-space:pre-wrap">${esc(msg)}</div>
+          ${STUDIO.rmImageUrl ? `<img src="${esc(STUDIO.rmImageUrl)}" style="max-width:220px;border-radius:6px;margin-top:8px;display:block" />` : ''}
+          <div class="dc-mock-meta">Posting in ${esc(chanName(ch))}${when ? ' at ' + esc(when.replace('T', ' ')) : ''}</div>
+        </div>
+        <div class="dc-mock-btns"><span class="dc-mock-btn green">Done</span><span class="dc-mock-btn">Snooze 1d</span></div>`;
+    }
+
+    function populateDiscordDropdowns() {
+      const channels = STATE.channels || [];
+      const categories = STATE.categories || [];
+      const roles = STATE.roles || [];
+
+      const chOpts = (optBlank) => (optBlank ? `<option value="">${optBlank}</option>` : '') +
+        channels.map(c => `<option value="${esc(c.id)}">#${esc(c.name)}${c.parent_name ? ' (' + esc(c.parent_name) + ')' : ''}</option>`).join('');
+      const roleOpts = (blank) => `<option value="">${blank}</option>` +
+        roles.map(r => `<option value="${esc(r.id)}">@${esc(r.name)}</option>`).join('');
+      const catOpts = `<option value="">Auto-find THE BURROW</option>` +
+        categories.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+
+      const fillSel = (id, html, keepVal = true) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const prev = keepVal ? el.value : '';
+        el.innerHTML = html;
+        if (prev && [...el.options].some(o => o.value === prev)) el.value = prev;
+      };
+
+      fillSel('gwChannel', chOpts(false));
+      fillSel('evAnnCh', chOpts(false));
+      fillSel('evMainCh', chOpts(false));
+      fillSel('evSubCh', chOpts('None (button on announcement)'));
+      fillSel('evRevCh', chOpts('None (auto-approve)'));
+      fillSel('rmChannel', chOpts(false));
+      fillSel('evAfterCat', catOpts);
+
+      // Auto-select THE BURROW if nothing picked yet
+      const afterEl = document.getElementById('evAfterCat');
+      if (afterEl && !afterEl.value) {
+        const burrow = categories.find(c => c.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').includes('burrow'));
+        if (burrow) afterEl.value = burrow.id;
+      }
+
+      for (const rid of ['gwReqRole', 'gwExclRole', 'gwBonusRole', 'evAccessRole', 'evExclRole', 'evFestPingRole', 'evFestRewRole', 'rmPingRole']) {
+        fillSel(rid, roleOpts('None'));
+      }
+      fillSel('gwPingInsert', roleOpts('+ Insert @Role ping...'), false);
+      fillSel('evPingInsert', roleOpts('+ Insert @Role ping...'), false);
+    }
+
+    function insertRolePing(inputId, sel) {
+      if (!sel.value) return;
+      const inp = document.getElementById(inputId);
+      inp.value = (inp.value ? inp.value + ' ' : '') + `<@&${sel.value}>`;
+      sel.value = '';
+      if (inputId === 'gwOutside') syncGwPreview();
+      else syncEvPreview();
+    }
+
+    function onEvModeChange() {
+      const m = document.getElementById('evMode').value;
+      document.getElementById('evContestFields').classList.toggle('hide', m !== 'contest');
+      document.getElementById('evFestFields').classList.toggle('hide', m !== 'festival');
+      document.getElementById('evLiveFields').classList.toggle('hide', m !== 'live');
+      document.getElementById('evPrizeWrap').classList.toggle('hide', m !== 'contest');
+      document.getElementById('evLocWrap').classList.toggle('hide', m !== 'live');
+      document.getElementById('evAnonWrap').classList.toggle('hide', m !== 'contest');
+      syncEvPreview();
+    }
+
+    function toggleEvAutoCat() {
+      const on = document.getElementById('evAutoCat').checked;
+      document.getElementById('evAutoCatFields').classList.toggle('hide', !on);
+      document.getElementById('evManualChFields').classList.toggle('hide', on);
+      syncEvPreview();
+    }
+
+    function compressStudioFile(file) {
+      return new Promise((resolve, reject) => {
+        if (file.type === 'image/gif' && file.size <= 1_800_000) {
+          const fr = new FileReader();
+          fr.onload = () => resolve(fr.result);
+          fr.onerror = () => reject(new Error('Could not read GIF'));
+          fr.readAsDataURL(file);
+          return;
+        }
+        const url = URL.createObjectURL(file);
+        const im = new Image();
+        im.onload = () => {
+          URL.revokeObjectURL(url);
+          const sc = Math.min(1, 900 / Math.max(im.width, im.height));
+          const off = document.createElement('canvas');
+          off.width = Math.max(64, Math.round(im.width * sc));
+          off.height = Math.max(64, Math.round(im.height * sc));
+          off.getContext('2d').drawImage(im, 0, 0, off.width, off.height);
+          let out = off.toDataURL('image/jpeg', 0.82);
+          if (out.length > 750000) out = off.toDataURL('image/jpeg', 0.62);
+          resolve(out);
+        };
+        im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read image')); };
+        im.src = url;
+      });
+    }
+
+    async function uploadStudioMedia(input, target) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const stEl = document.getElementById(target + 'ArtStatus');
+      stEl.textContent = 'Uploading...';
+      try {
+        const dataUrl = await compressStudioFile(file);
+        const res = await api('POST', { action: 'upload_community_media', image: dataUrl });
+        if (target === 'gw') {
+          STUDIO.gwMediaId = res.id; STUDIO.gwMediaUrl = res.url;
+          document.getElementById('gwClearArtBtn').classList.remove('hide');
+          syncGwPreview();
+        } else if (target === 'ev') {
+          STUDIO.evMediaId = res.id; STUDIO.evMediaUrl = res.url;
+          document.getElementById('evClearArtBtn').classList.remove('hide');
+          syncEvPreview();
+        } else {
+          STUDIO.rmImageUrl = res.url;
+          document.getElementById('rmClearArtBtn').classList.remove('hide');
+          syncRmPreview();
+        }
+        stEl.textContent = 'Artwork ready!';
+        toast('Artwork uploaded (no Discord storage channel needed!)');
+      } catch (e) {
+        stEl.textContent = '';
+        toast(e.message, true);
+      } finally { input.value = ''; }
+    }
+
+    function clearStudioMedia(target) {
+      if (target === 'gw') {
+        STUDIO.gwMediaId = ''; STUDIO.gwMediaUrl = '';
+        document.getElementById('gwClearArtBtn').classList.add('hide');
+        document.getElementById('gwArtStatus').textContent = '';
+        syncGwPreview();
+      } else if (target === 'ev') {
+        STUDIO.evMediaId = ''; STUDIO.evMediaUrl = '';
+        document.getElementById('evClearArtBtn').classList.add('hide');
+        document.getElementById('evArtStatus').textContent = '';
+        syncEvPreview();
+      } else {
+        STUDIO.rmImageUrl = '';
+        document.getElementById('rmClearArtBtn').classList.add('hide');
+        document.getElementById('rmArtStatus').textContent = '';
+        syncRmPreview();
+      }
+    }
+
+    function resetGwStudio() {
+      STUDIO.gwEditId = null;
+      document.getElementById('gwEditBanner').classList.add('hide');
+      document.getElementById('gwPublishBtn').textContent = 'Launch Giveaway to Discord';
+      document.getElementById('gwTitle').value = '';
+      document.getElementById('gwReward').value = '';
+      document.getElementById('gwDesc').value = '';
+      document.getElementById('gwDuration').value = '2d';
+      document.getElementById('gwWinners').value = 1;
+      document.getElementById('gwOutside').value = '';
+      document.getElementById('gwMystery').checked = false;
+      document.getElementById('gwExStaff').checked = false;
+      document.getElementById('gwShowPart').checked = true;
+      document.getElementById('gwTemplate').value = 'foil';
+      document.getElementById('gwTheme').value = 'auto';
+      document.getElementById('gwPattern').value = 'stripes';
+      document.getElementById('gwFoil').value = 'gold';
+      document.getElementById('gwMascot').value = 'mouse';
+      document.getElementById('gwAccent').value = '#ffb703';
+      document.getElementById('gwTextCol').value = '#fff8eb';
+      document.getElementById('gwDim').value = 42;
+      clearStudioMedia('gw');
+      syncGwPreview();
+    }
+
+    function editGwInStudio(id) {
+      const g = (STATE.giveaways || []).find(x => x.id === id);
+      if (!g) return;
+      STUDIO.gwEditId = g.id;
+      document.getElementById('gwEditBanner').classList.remove('hide');
+      document.getElementById('gwEditLabel').textContent = `Editing live giveaway "${g.title}" (${g.id})`;
+      document.getElementById('gwPublishBtn').textContent = 'Save Live Changes to Discord';
+      document.getElementById('gwTitle').value = g.title || '';
+      document.getElementById('gwReward').value = g.reward || '';
+      document.getElementById('gwDesc').value = g.description || '';
+      document.getElementById('gwDuration').value = '';
+      document.getElementById('gwWinners').value = g.winner_count || 1;
+      document.getElementById('gwOutside').value = g.outside_msg || '';
+      document.getElementById('gwChannel').value = g.channel_id || '';
+      document.getElementById('gwReqRole').value = g.req_role_id || '';
+      document.getElementById('gwExclRole').value = (g.excl_role_ids && g.excl_role_ids[0]) || '';
+      document.getElementById('gwBonusRole').value = Object.keys(g.bonus_roles || {})[0] || '';
+      document.getElementById('gwMystery').checked = Boolean(g.mystery);
+      document.getElementById('gwExStaff').checked = Boolean(g.exclude_staff);
+      document.getElementById('gwShowPart').checked = g.show_participants !== false;
+      const d = g.design || {};
+      document.getElementById('gwTemplate').value = d.template || 'foil';
+      document.getElementById('gwTheme').value = d.theme || 'auto';
+      document.getElementById('gwPattern').value = d.pattern || 'stripes';
+      document.getElementById('gwFoil').value = d.foil || 'gold';
+      document.getElementById('gwMascot').value = d.mascot || 'mouse';
+      document.getElementById('gwAccent').value = d.accent || ('#' + (Number(g.color || 0xffb703) & 0xffffff).toString(16).padStart(6, '0'));
+      document.getElementById('gwTextCol').value = d.text_color || '#fff8eb';
+      document.getElementById('gwDim').value = d.dim ?? 42;
+      if (d.media_id) {
+        STUDIO.gwMediaId = d.media_id;
+        STUDIO.gwMediaUrl = `${API_BASE}/api/poster?type=media&id=${encodeURIComponent(d.media_id)}`;
+        document.getElementById('gwClearArtBtn').classList.remove('hide');
+        document.getElementById('gwArtStatus').textContent = 'Custom artwork loaded';
+      } else clearStudioMedia('gw');
+      syncGwPreview();
+      document.getElementById('gwCanvas').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    async function submitGiveawayStudio() {
+      const btn = document.getElementById('gwPublishBtn');
+      btn.disabled = true;
+      try {
+        const payload = {
+          title: document.getElementById('gwTitle').value.trim() || 'Giveaway',
+          reward: document.getElementById('gwReward').value.trim() || 'TBA',
+          description: document.getElementById('gwDesc').value.trim(),
+          duration: document.getElementById('gwDuration').value.trim(),
+          winner_count: Number(document.getElementById('gwWinners').value || 1),
+          channel_id: document.getElementById('gwChannel').value,
+          req_role_id: document.getElementById('gwReqRole').value,
+          excl_role_ids: document.getElementById('gwExclRole').value ? [document.getElementById('gwExclRole').value] : [],
+          bonus_role_id: document.getElementById('gwBonusRole').value,
+          bonus_mult: 2,
+          outside_msg: document.getElementById('gwOutside').value.trim(),
+          mystery: document.getElementById('gwMystery').checked,
+          exclude_staff: document.getElementById('gwExStaff').checked,
+          show_participants: document.getElementById('gwShowPart').checked,
+          design: {
+            template: document.getElementById('gwTemplate').value,
+            theme: document.getElementById('gwTheme').value,
+            pattern: document.getElementById('gwPattern').value,
+            foil: document.getElementById('gwFoil').value,
+            mascot: document.getElementById('gwMascot').value,
+            accent: document.getElementById('gwAccent').value,
+            text_color: document.getElementById('gwTextCol').value,
+            dim: Number(document.getElementById('gwDim').value || 42),
+            media_id: STUDIO.gwMediaId || '',
+          },
+        };
+        const r = STUDIO.gwEditId
+          ? await api('POST', { action: 'studio_giveaway_update', id: STUDIO.gwEditId, payload })
+          : await api('POST', { action: 'studio_giveaway_create', payload });
+        toast(r.msg);
+        resetGwStudio();
+        loadData();
+      } catch (e) { toast(e.message, true); }
+      finally { btn.disabled = false; }
+    }
+
+    function renderGiveawaysList() {
+      const list = STATE.giveaways || [];
+      const activeCnt = list.filter(g => g.status === 'active').length;
+      const nb = document.getElementById('gwNavBtn');
+      if (nb) nb.textContent = activeCnt ? `Giveaways (${activeCnt})` : 'Giveaways';
+      const box = document.getElementById('gwManageList');
+      if (!list.length) { box.innerHTML = '<div class="note">No giveaways yet. Build one above!</div>'; return; }
+      box.innerHTML = list.map(g => `
+        <div class="row">
+          <div class="row-info">
+            <b>${esc(g.title)}</b>
+            <span class="tag ${g.status === 'active' ? 'ok' : g.status === 'ended' ? 'cd' : 'bad'}">[${esc(g.status)}]</span>
+            <div class="row-sub"><code>${esc(g.id)}</code> | Prize: ${esc(g.reward)} | ${g.entry_count || 0} entered | ${esc(chanName(g.channel_id))}${g.paid_by ? ' | PAID' : ''}</div>
+          </div>
+          <div class="btns">
+            <button class="btn sec sm" onclick="editGwInStudio('${esc(g.id)}')">Edit Live</button>
+            ${g.status === 'active' ? `<button class="btn green sm" onclick="gwAction('studio_giveaway_end','${esc(g.id)}')">End &amp; Draw</button>` : ''}
+            ${g.status === 'active' ? `<button class="btn red sm" onclick="gwAction('studio_giveaway_cancel','${esc(g.id)}')">Cancel</button>` : ''}
+            ${g.status === 'ended' ? `<button class="btn blue sm" onclick="gwAction('studio_giveaway_reroll','${esc(g.id)}')">Reroll</button>` : ''}
+            ${g.status === 'ended' && !g.paid_by ? `<button class="btn green sm" onclick="gwAction('studio_giveaway_paid','${esc(g.id)}')">Mark Paid</button>` : ''}
+          </div>
+        </div>`).join('');
+    }
+
+    async function gwAction(action, id) {
+      if (action === 'studio_giveaway_cancel' && !confirm('Cancel this giveaway?')) return;
+      try { const r = await api('POST', { action, id }); toast(r.msg); loadData(); } catch (e) { toast(e.message, true); }
+    }
+
+    function resetEvStudio() {
+      STUDIO.evEditId = null;
+      document.getElementById('evEditBanner').classList.add('hide');
+      document.getElementById('evPublishBtn').textContent = 'Publish Event to Discord';
+      document.getElementById('evTitle').value = '';
+      document.getElementById('evDesc').value = '';
+      document.getElementById('evPrize').value = '';
+      document.getElementById('evLoc').value = '';
+      document.getElementById('evOutside').value = '';
+      document.getElementById('evAutoCat').checked = true;
+      toggleEvAutoCat();
+      clearStudioMedia('ev');
+      syncEvPreview();
+    }
+
+    function editEvInStudio(id) {
+      const ev = (STATE.events || []).find(x => x.id === id);
+      if (!ev) return;
+      STUDIO.evEditId = ev.id;
+      document.getElementById('evEditBanner').classList.remove('hide');
+      document.getElementById('evEditLabel').textContent = `Editing live ${ev.mode} "${ev.title}" (${ev.id})`;
+      document.getElementById('evPublishBtn').textContent = 'Save Live Changes to Discord';
+      document.getElementById('evMode').value = ev.mode || 'contest';
+      onEvModeChange();
+      document.getElementById('evTitle').value = ev.title || '';
+      document.getElementById('evDesc').value = ev.description || '';
+      document.getElementById('evOutside').value = ev.outside_msg || '';
+      const cfg = ev.config || {};
+      document.getElementById('evPrize').value = cfg.prize || '';
+      document.getElementById('evLoc').value = cfg.location || '';
+      document.getElementById('evVoteMode').value = cfg.voting_mode || 'community';
+      document.getElementById('evMaxVotes').value = cfg.max_votes || 3;
+      document.getElementById('evStamps').value = cfg.stamps_needed || 3;
+      document.getElementById('evMaxSeats').value = cfg.max_seats || 0;
+      document.getElementById('evExStaff').checked = Boolean(cfg.exclude_staff);
+      document.getElementById('evAnon').checked = cfg.anonymous !== false;
+      const d = ev.design || {};
+      document.getElementById('evTemplate').value = d.template || 'foil';
+      document.getElementById('evTheme').value = d.theme || 'auto';
+      document.getElementById('evPattern').value = d.pattern || 'stripes';
+      document.getElementById('evFoil').value = d.foil || 'gold';
+      document.getElementById('evMascot').value = d.mascot || 'king';
+      document.getElementById('evAccent').value = d.accent || ('#' + (Number(ev.color || 0xc084fc) & 0xffffff).toString(16).padStart(6, '0'));
+      document.getElementById('evTextCol').value = d.text_color || '#fff8eb';
+      document.getElementById('evDim').value = d.dim ?? 42;
+      if (d.media_id) {
+        STUDIO.evMediaId = d.media_id;
+        STUDIO.evMediaUrl = `${API_BASE}/api/poster?type=media&id=${encodeURIComponent(d.media_id)}`;
+        document.getElementById('evClearArtBtn').classList.remove('hide');
+        document.getElementById('evArtStatus').textContent = 'Custom artwork loaded';
+      } else clearStudioMedia('ev');
+      syncEvPreview();
+      document.getElementById('evCanvas').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    async function submitEventStudio() {
+      const btn = document.getElementById('evPublishBtn');
+      btn.disabled = true;
+      try {
+        const mode = document.getElementById('evMode').value;
+        const autoCat = document.getElementById('evAutoCat').checked;
+        const liveStartRaw = document.getElementById('evLiveStart').value;
+        const payload = {
+          mode,
+          title: document.getElementById('evTitle').value.trim() || 'Server Event',
+          description: document.getElementById('evDesc').value.trim(),
+          prize: document.getElementById('evPrize').value.trim(),
+          location: document.getElementById('evLoc').value.trim(),
+          sub_duration: document.getElementById('evSubDur').value.trim(),
+          vote_duration: document.getElementById('evVoteDur').value.trim(),
+          duration: mode === 'festival' ? document.getElementById('evFestDur').value.trim() : document.getElementById('evLiveDur').value.trim(),
+          starts_at: liveStartRaw ? new Date(liveStartRaw).toISOString() : '',
+          voting_mode: document.getElementById('evVoteMode').value,
+          max_votes: Number(document.getElementById('evMaxVotes').value || 3),
+          stamps_needed: Number(document.getElementById('evStamps').value || 3),
+          ping_role_id: document.getElementById('evFestPingRole').value,
+          reward_role_id: document.getElementById('evFestRewRole').value,
+          max_seats: Number(document.getElementById('evMaxSeats').value || 0),
+          auto_category: autoCat,
+          after_category_id: document.getElementById('evAfterCat').value,
+          announcement_channel_id: autoCat ? document.getElementById('evAnnCh').value : document.getElementById('evMainCh').value,
+          channel_id: document.getElementById('evMainCh').value,
+          submit_channel_id: document.getElementById('evSubCh').value,
+          review_channel_id: document.getElementById('evRevCh').value,
+          access_role_id: document.getElementById('evAccessRole').value,
+          excl_role_ids: document.getElementById('evExclRole').value ? [document.getElementById('evExclRole').value] : [],
+          exclude_staff: document.getElementById('evExStaff').checked,
+          anonymous: document.getElementById('evAnon').checked,
+          sync_discord: document.getElementById('evSyncDc').checked,
+          outside_msg: document.getElementById('evOutside').value.trim(),
+          design: {
+            template: document.getElementById('evTemplate').value,
+            theme: document.getElementById('evTheme').value,
+            pattern: document.getElementById('evPattern').value,
+            foil: document.getElementById('evFoil').value,
+            mascot: document.getElementById('evMascot').value,
+            accent: document.getElementById('evAccent').value,
+            text_color: document.getElementById('evTextCol').value,
+            dim: Number(document.getElementById('evDim').value || 42),
+            media_id: STUDIO.evMediaId || '',
+          },
+        };
+        const r = STUDIO.evEditId
+          ? await api('POST', { action: 'studio_event_update', id: STUDIO.evEditId, payload })
+          : await api('POST', { action: 'studio_event_create', payload });
+        toast(r.msg);
+        resetEvStudio();
+        loadData();
+      } catch (e) { toast(e.message, true); }
+      finally { btn.disabled = false; }
+    }
+
+    function renderEventsList() {
+      const list = STATE.events || [];
+      const activeCnt = list.filter(e => e.status === 'active').length;
+      const nb = document.getElementById('evNavBtn');
+      if (nb) nb.textContent = activeCnt ? `Events (${activeCnt})` : 'Events';
+      const box = document.getElementById('evManageList');
+      if (!list.length) { box.innerHTML = '<div class="note">No events yet. Build one above!</div>'; return; }
+      box.innerHTML = list.map(e => {
+        const nextLbl = e.mode === 'contest' && e.phase === 'submissions' ? 'Move to Voting' : 'End & Post Results';
+        return `
+        <div class="row">
+          <div class="row-info">
+            <b>${esc(e.title)}</b>
+            <span class="tag ${e.status === 'active' ? 'ok' : e.status === 'ended' ? 'cd' : 'bad'}">[${esc(e.mode)} • ${esc(e.phase || e.status)}]</span>
+            <div class="row-sub"><code>${esc(e.id)}</code> | ${esc(chanName(e.message_channel_id || e.channel_id))}${e.mode === 'contest' ? ` | ${e.entry_count || 0} approved, ${e.pending_count || 0} pending` : ''}</div>
+          </div>
+          <div class="btns">
+            <button class="btn sec sm" onclick="editEvInStudio('${esc(e.id)}')">Edit Live</button>
+            ${e.status === 'active' ? `<button class="btn blue sm" onclick="evAdvance('${esc(e.id)}')">${nextLbl}</button>` : ''}
+            ${e.status === 'active' && e.category_id ? `<button class="btn red sm" onclick="evCancel('${esc(e.id)}', true)">Cancel &amp; Delete Channels</button>` : ''}
+            ${e.status === 'active' ? `<button class="btn sec sm" onclick="evCancel('${esc(e.id)}', false)">Cancel${e.category_id ? ' (Keep Ch)' : ''}</button>` : ''}
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    async function evAdvance(id) {
+      try { const r = await api('POST', { action: 'studio_event_advance', id }); toast(r.msg); loadData(); } catch (e) { toast(e.message, true); }
+    }
+    async function evCancel(id, delCh) {
+      if (!confirm(delCh ? 'Cancel this event AND delete its auto-created category & channels?' : 'Cancel this event?')) return;
+      try { const r = await api('POST', { action: 'studio_event_cancel', id, deleteChannels: delCh }); toast(r.msg); loadData(); } catch (e) { toast(e.message, true); }
+    }
+
+    function resetRmStudio() {
+      STUDIO.rmEditId = null;
+      document.getElementById('rmEditBanner').classList.add('hide');
+      document.getElementById('rmPublishBtn').textContent = 'Schedule Reminder';
+      document.getElementById('rmTitle').value = '';
+      document.getElementById('rmMsg').value = '';
+      document.getElementById('rmWhen').value = '';
+      document.getElementById('rmPingRole').value = '';
+      clearStudioMedia('rm');
+      syncRmPreview();
+    }
+
+    function editRmInStudio(id) {
+      const r = (STATE.reminders || []).find(x => x.id === id);
+      if (!r) return;
+      STUDIO.rmEditId = r.id;
+      document.getElementById('rmEditBanner').classList.remove('hide');
+      document.getElementById('rmEditLabel').textContent = `Editing reminder (${r.id})`;
+      document.getElementById('rmPublishBtn').textContent = 'Save Reminder Edits';
+      document.getElementById('rmChannel').value = r.channel_id || '';
+      document.getElementById('rmPingRole').value = r.ping_role_id || '';
+      document.getElementById('rmTitle').value = r.title || '';
+      document.getElementById('rmMsg').value = r.message || '';
+      if (r.fire_at) {
+        const dt = new Date(r.fire_at);
+        const local = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        document.getElementById('rmWhen').value = local;
+      }
+      if (r.image_url) {
+        STUDIO.rmImageUrl = r.image_url;
+        document.getElementById('rmClearArtBtn').classList.remove('hide');
+        document.getElementById('rmArtStatus').textContent = 'Image attached';
+      } else clearStudioMedia('rm');
+      syncRmPreview();
+    }
+
+    async function submitReminderStudio() {
+      const whenVal = document.getElementById('rmWhen').value;
+      if (!whenVal) { toast('Pick a future date & time first', true); return; }
+      try {
+        const payload = {
+          channel_id: document.getElementById('rmChannel').value,
+          ping_role_id: document.getElementById('rmPingRole').value,
+          title: document.getElementById('rmTitle').value.trim(),
+          message: document.getElementById('rmMsg').value.trim(),
+          image_url: STUDIO.rmImageUrl || '',
+          fire_at: new Date(whenVal).toISOString(),
+        };
+        const r = STUDIO.rmEditId
+          ? await api('POST', { action: 'studio_reminder_update', id: STUDIO.rmEditId, payload })
+          : await api('POST', { action: 'studio_reminder_create', payload });
+        toast(r.msg);
+        resetRmStudio();
+        loadData();
+      } catch (e) { toast(e.message, true); }
+    }
+
+    function renderRemindersList() {
+      const list = STATE.reminders || [];
+      const pendCnt = list.filter(r => r.status === 'pending').length;
+      const nb = document.getElementById('rmNavBtn');
+      if (nb) nb.textContent = pendCnt ? `Reminders (${pendCnt})` : 'Reminders';
+      const box = document.getElementById('rmManageList');
+      if (!list.length) { box.innerHTML = '<div class="note">No reminders scheduled yet.</div>'; return; }
+      box.innerHTML = list.map(r => `
+        <div class="row">
+          <div class="row-info">
+            <b>${esc(r.title || (r.message || '').slice(0, 42))}</b>
+            <span class="tag ${r.status === 'pending' ? 'cd' : r.status === 'done' || r.status === 'sent' ? 'ok' : 'bad'}">[${esc(r.status)}]</span>
+            <div class="row-sub"><code>${esc(r.id)}</code> | ${esc(chanName(r.channel_id))} | ${new Date(r.fire_at).toLocaleString()}</div>
+          </div>
+          <div class="btns">
+            ${r.status === 'pending' ? `<button class="btn sec sm" onclick="editRmInStudio('${esc(r.id)}')">Edit</button>` : ''}
+            ${r.status === 'pending' ? `<button class="btn green sm" onclick="rmAction('studio_reminder_send_now','${esc(r.id)}')">Send Now</button>` : ''}
+            ${r.status === 'pending' ? `<button class="btn red sm" onclick="rmAction('studio_reminder_cancel','${esc(r.id)}')">Cancel</button>` : ''}
+          </div>
+        </div>`).join('');
+    }
+
+    async function rmAction(action, id) {
+      try { const r = await api('POST', { action, id }); toast(r.msg); loadData(); } catch (e) { toast(e.message, true); }
+    }
+
+    async function syncBotCommands() {
+      toast('Syncing Discord slash commands...');
+      try { const r = await api('POST', { action: 'sync_commands' }); toast(r.msg); } catch (e) { toast(e.message, true); }
+    }
+
+    (function boot() {
+      if (location.hash.includes('token=')) {
+        const p = new URLSearchParams(location.hash.slice(1));
+        const tok = p.get('token');
+        if (tok) localStorage.setItem(TOK_STORE, tok);
+        history.replaceState({}, document.title, location.pathname);
+      } else if (location.hash.includes('auth_error=')) {
+        const p = new URLSearchParams(location.hash.slice(1));
+        const err = p.get('auth_error');
+        document.getElementById('loginErr').textContent = ERR_MSG[err] || `Login error: ${err}`;
+        history.replaceState({}, document.title, location.pathname);
+      }
+      if (localStorage.getItem(TOK_STORE)) {
+        loadData().then(() => {
+          document.getElementById('loginView').classList.add('hide');
+          document.getElementById('appView').classList.remove('hide');
+          const hashTab = (location.hash || '').replace('#', '').toLowerCase();
+          tab(['giveaways', 'events', 'reminders'].includes(hashTab) ? hashTab : 'overview');
+        }).catch(() => {});
+      }
+    })();
   </script>
 </body>
 </html>
