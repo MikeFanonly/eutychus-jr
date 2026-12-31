@@ -152,11 +152,33 @@ async function getGuildStructure() {
       .filter((c) => c.type === 0 || c.type === 5)
       .sort((a, b) => Number(a.position || 0) - Number(b.position || 0))
       .map((c) => ({ id: c.id, name: c.name, type: c.type, parent_id: c.parent_id || '', parent_name: catMap[c.parent_id] || '' }));
+    const DANGER_BITS = (1n << 3n) | (1n << 5n) | (1n << 28n) | (1n << 1n) | (1n << 2n) | (1n << 4n) | (1n << 29n);
+    const botMemRes = await fetch(`https://discord.com/api/v10/guilds/${DEFAULT_GUILD}/members/${encodeURIComponent(APP_ID)}`, {
+      headers: { Authorization: `Bot ${BOT_TOKEN}` }, signal: AbortSignal.timeout(3000),
+    }).catch(() => null);
+    const botMem = botMemRes && botMemRes.ok ? await botMemRes.json() : null;
+    const botRoleIds = new Set(Array.isArray(botMem?.roles) ? botMem.roles : []);
+    let botMaxPos = 0;
+    for (const r of (Array.isArray(rawRoles) ? rawRoles : [])) {
+      if (botRoleIds.has(r.id)) botMaxPos = Math.max(botMaxPos, Number(r.position || 0));
+    }
     const roles = (Array.isArray(rawRoles) ? rawRoles : [])
       .filter((r) => r.id !== DEFAULT_GUILD && !r.managed)
       .sort((a, b) => Number(b.position || 0) - Number(a.position || 0))
-      .map((r) => ({ id: r.id, name: r.name, color: r.color ? `#${(Number(r.color) & 0xffffff).toString(16).padStart(6, '0')}` : '#b8a389' }));
-    return memSet('guild_struct', { categories, channels, roles }, 45_000);
+      .map((r) => {
+        let perms = 0n;
+        try { perms = BigInt(r.permissions || '0'); } catch {}
+        const dangerous = (perms & DANGER_BITS) !== 0n || ADMIN_ROLE_IDS.includes(r.id) || MOD_ROLE_IDS.includes(r.id);
+        return {
+          id: r.id,
+          name: r.name,
+          position: Number(r.position || 0),
+          dangerous,
+          aboveBot: botMaxPos > 0 ? Number(r.position || 0) >= botMaxPos : false,
+          color: r.color ? `#${(Number(r.color) & 0xffffff).toString(16).padStart(6, '0')}` : '#b8a389',
+        };
+      });
+    return memSet('guild_struct', { categories, channels, roles, botMaxPos }, 45_000);
   } catch {
     return { categories: [], channels: [], roles: [] };
   }
@@ -291,11 +313,12 @@ export async function GET(request) {
 
   if (act === 'login') {
     const ret = safeReturnUrl(searchParams.get('return'), origin);
+    const pub = searchParams.get('mode') === 'public';
     if (!APP_ID || !CLIENT_SECRET) {
       return Response.redirect(`${ret}#auth_error=missing_secret`, 302);
     }
     const redirectUri = `${origin}/api/admin?action=callback`;
-    const state = signToken({ ret, exp: Date.now() + 600_000 });
+    const state = signToken({ ret, pub, exp: Date.now() + 600_000 });
     const authUrl = `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(APP_ID)}&response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}&scope=identify&state=${encodeURIComponent(state)}`;
     return Response.redirect(authUrl, 302);
   }
@@ -327,8 +350,10 @@ export async function GET(request) {
       const me = await meRes.json();
       if (!meRes.ok || !me.id) return Response.redirect(`${ret}#auth_error=user_failed`, 302);
 
-      const role = await resolveStaffRole(me.id);
-      if (!role) return Response.redirect(`${ret}#auth_error=not_staff`, 302);
+      if (!stateObj?.pub) {
+        const role = await resolveStaffRole(me.id);
+        if (!role) return Response.redirect(`${ret}#auth_error=not_staff`, 302);
+      }
 
       const avatar = me.avatar
         ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=128`
@@ -349,7 +374,7 @@ export async function GET(request) {
   if (!auth) return jsonRes(request, { ok: false, error: 'not signed in or staff role removed' }, 401);
 
   try {
-    const [users, cases, settings, crown, shopItems, species, spawns, submissions, visionDiag, guildStruct, giveaways, gwEntries, events, evEntries, reminders, studioPresets, mediaRows, communitySettings] = await Promise.all([
+    const [users, cases, settings, crown, shopItems, species, spawns, submissions, visionDiag, guildStruct, giveaways, gwEntries, events, evEntries, reminders, studioPresets, mediaRows, communitySettings, sbCfgRows, sbPosts, roleMgrSettings, loreAccessSettings] = await Promise.all([
       sb('economy_users?select=user_id,username,wallet,vault,vault_cap,karma,bounty,burrow_level,total_catches,fastest_catch_ms,frozen,frozen_reason,bypass_cooldowns,pass_level,daily_earn_log,updated_at&order=wallet.desc&limit=100'),
       sb('mod_cases?select=*&order=created_at.desc&limit=40'),
       getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {}, catch_channel_id: '', spawn_min_mins: 12, spawn_max_mins: 15, next_spawn_at: null }),
@@ -368,6 +393,10 @@ export async function GET(request) {
       getMeta('studio_presets', { giveaway: {}, event: {} }).catch(() => ({ giveaway: {}, event: {} })),
       sb('community_media?select=id,image_b64,created_at&limit=200').catch(() => []),
       getCommunitySettings(true),
+      sb(`starboard_config?guild_id=eq.${encodeURIComponent(DEFAULT_GUILD)}&select=*`).catch(() => []),
+      sb(`starboard_posts?guild_id=eq.${encodeURIComponent(DEFAULT_GUILD)}&order=updated_at.desc&limit=50`).catch(() => []),
+      getMeta('role_manager_settings', { mod_safe_role_ids: [] }).catch(() => ({ mod_safe_role_ids: [] })),
+      getMeta('lore_access_settings', { asset_channel_id: '', forum_channel_id: '1579713375850467449', creator_user_ids: ['1488893791774441613'], lore_editor_role_ids: [], site_designer_role_ids: [] }).catch(() => ({})),
     ]);
 
     const gwCounts = {};
@@ -421,6 +450,10 @@ export async function GET(request) {
       reminders: reminders || [],
       studioPresets: studioPresets || { giveaway: {}, event: {} },
       communitySettings: communitySettings || {},
+      starboardConfig: (sbCfgRows && sbCfgRows[0]) || { guild_id: DEFAULT_GUILD, channel_id: '1588038574664716319', threshold: 3, emojis: ['⭐'], ignored_channel_ids: [], ignored_category_ids: [], allow_self_star: false, allow_bots: false },
+      starboardPosts: sbPosts || [],
+      roleManagerSettings: roleMgrSettings || { mod_safe_role_ids: [] },
+      loreAccessSettings: loreAccessSettings || { asset_channel_id: '', forum_channel_id: '1579713375850467449', creator_user_ids: ['1488893791774441613'], lore_editor_role_ids: [], site_designer_role_ids: [] },
       storageStats: {
         mediaCount: (mediaRows || []).length,
         mediaKb: Math.round((mediaRows || []).reduce((s, m) => s + String(m.image_b64 || '').length * 0.75, 0) / 1024),
@@ -786,8 +819,158 @@ export async function POST(request) {
       return jsonRes(request, { ok: true, communitySettings: saved, msg: `Banned ${targetId} from ${scope === 'both' ? 'Giveaways & Events' : scope}.` });
     }
 
+    // ===== STARBOARD & ROLES MANAGER (MOD + ADMIN, WITH STRICT SAFETY LOCKS) =====
+    if (action === 'starboard_save_config') {
+      const cfg = body.config || {};
+      const chId = String(cfg.channel_id || '1588038574664716319').match(/\d{15,22}/)?.[0] || '1588038574664716319';
+      const threshold = Math.max(1, Math.min(50, Number(cfg.threshold || 3)));
+      const emojis = Array.isArray(cfg.emojis)
+        ? cfg.emojis.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 6)
+        : String(cfg.emojis || '⭐').split(/[\s,]+/).map((s) => s.trim()).filter(Boolean).slice(0, 6);
+      const cleanArr = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map((x) => String(x || '').match(/\d{15,22}/)?.[0]).filter(Boolean))];
+      const next = {
+        guild_id: guildId,
+        channel_id: chId,
+        threshold,
+        emojis: emojis.length ? emojis : ['⭐'],
+        ignored_channel_ids: cleanArr(cfg.ignored_channel_ids),
+        ignored_category_ids: cleanArr(cfg.ignored_category_ids),
+        allow_self_star: Boolean(cfg.allow_self_star),
+        allow_bots: Boolean(cfg.allow_bots),
+        updated_at: new Date().toISOString(),
+      };
+      await sb('starboard_config', { method: 'POST', prefer: 'resolution=merge-duplicates', body: next });
+      return jsonRes(request, { ok: true, starboardConfig: next, msg: `Saved Starboard settings (${threshold} stars -> <#${chId}>)!` });
+    }
+
+    if (action === 'starboard_mod_post') {
+      const msgId = String(body.messageId || '').match(/\d{15,22}/)?.[0] || '';
+      const op = String(body.op || '').trim();
+      if (!msgId) return jsonRes(request, { ok: false, error: 'Missing messageId.' }, 400);
+      const rows = await sb(`starboard_posts?message_id=eq.${encodeURIComponent(msgId)}&select=*`);
+      const post = rows?.[0];
+      if (!post) return jsonRes(request, { ok: false, error: 'Starboard post not found.' }, 404);
+      if (op === 'toggle_pick') {
+        const nextPick = !post.staff_pick;
+        await sb(`starboard_posts?message_id=eq.${encodeURIComponent(msgId)}`, {
+          method: 'PATCH',
+          body: { staff_pick: nextPick, staff_pick_by: nextPick ? actorName : null, updated_at: new Date().toISOString() },
+        });
+        return jsonRes(request, { ok: true, msg: nextPick ? 'Marked as Staff Pick!' : 'Removed Staff Pick badge.' });
+      }
+      if (op === 'toggle_hide') {
+        const nextHide = !post.hidden;
+        await sb(`starboard_posts?message_id=eq.${encodeURIComponent(msgId)}`, {
+          method: 'PATCH',
+          body: { hidden: nextHide, updated_at: new Date().toISOString() },
+        });
+        return jsonRes(request, { ok: true, msg: nextHide ? 'Hidden from website archive.' : 'Visible on website archive again.' });
+      }
+      if (op === 'delete') {
+        const cfgRows = await sb(`starboard_config?guild_id=eq.${encodeURIComponent(guildId)}&select=channel_id`).catch(() => []);
+        const sbCh = cfgRows?.[0]?.channel_id || '1588038574664716319';
+        if (post.starboard_msg_id && sbCh) {
+          await fetch(`https://discord.com/api/v10/channels/${encodeURIComponent(sbCh)}/messages/${encodeURIComponent(post.starboard_msg_id)}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bot ${BOT_TOKEN}` },
+          }).catch(() => {});
+        }
+        await sb(`starboard_posts?message_id=eq.${encodeURIComponent(msgId)}`, { method: 'DELETE' });
+        return jsonRes(request, { ok: true, msg: 'Deleted post from Discord Starboard and website archive.' });
+      }
+      return jsonRes(request, { ok: false, error: 'Unknown starboard op.' }, 400);
+    }
+
+    if (action === 'roles_member_get') {
+      const targetId = String(body.userId || '').match(/\d{15,22}/)?.[0] || '';
+      if (!targetId) return jsonRes(request, { ok: false, error: 'Valid Discord User ID required.' }, 400);
+      const r = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${encodeURIComponent(targetId)}`, {
+        headers: { Authorization: `Bot ${BOT_TOKEN}` },
+      });
+      if (!r.ok) return jsonRes(request, { ok: false, error: `Member not found in server (Discord ${r.status}).` }, 404);
+      const m = await r.json();
+      return jsonRes(request, {
+        ok: true,
+        member: {
+          id: m.user?.id || targetId,
+          username: m.nick || m.user?.global_name || m.user?.username || targetId,
+          roles: Array.isArray(m.roles) ? m.roles : [],
+        },
+      });
+    }
+
+    if (action === 'roles_member_toggle') {
+      const targetId = String(body.userId || '').match(/\d{15,22}/)?.[0] || '';
+      const roleId = String(body.roleId || '').match(/\d{15,22}/)?.[0] || '';
+      const give = Boolean(body.give);
+      if (!targetId || !roleId) return jsonRes(request, { ok: false, error: 'Valid userId and roleId required.' }, 400);
+
+      const [struct, rmCfg] = await Promise.all([
+        getGuildStructure(),
+        getMeta('role_manager_settings', { mod_safe_role_ids: [] }),
+      ]);
+      const targetRole = (struct.roles || []).find((r) => r.id === roleId);
+      if (!targetRole) return jsonRes(request, { ok: false, error: 'Role not found or is bot-managed.' }, 404);
+      if (targetRole.aboveBot) return jsonRes(request, { ok: false, error: `Cannot edit @${targetRole.name} because it sits above Eutychus Jr.'s highest role.` }, 403);
+
+      // Strict Mod Lock: Mods can ONLY toggle roles on the Admin-approved safe allowlist, NEVER dangerous/staff/admin roles!
+      if (role !== 'admin') {
+        const allowList = Array.isArray(rmCfg?.mod_safe_role_ids) ? rmCfg.mod_safe_role_ids : [];
+        if (targetRole.dangerous || !allowList.includes(roleId)) {
+          return jsonRes(request, { ok: false, error: `Restricted: Mods are not allowed to toggle @${targetRole.name}.` }, 403);
+        }
+      }
+
+      const dRes = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${encodeURIComponent(targetId)}/roles/${encodeURIComponent(roleId)}`, {
+        method: give ? 'PUT' : 'DELETE',
+        headers: {
+          Authorization: `Bot ${BOT_TOKEN}`,
+          'X-Audit-Log-Reason': encodeURIComponent(`${give ? 'Assigned' : 'Removed'} by ${actorName} via Staff Panel`),
+        },
+      });
+      if (!dRes.ok) return jsonRes(request, { ok: false, error: `Discord rejected role edit (HTTP ${dRes.status} - check Manage Roles perm & role hierarchy).` }, 400);
+
+      await logMod({
+        guild_id: guildId,
+        target_id: targetId,
+        target_name: body.targetName || targetId,
+        actor_id: actorId,
+        actor_name: actorName,
+        actor_role: role,
+        action: give ? 'role_add' : 'role_remove',
+        reason: `${give ? '+' : '-'} @${targetRole.name}${body.reason ? ` (${String(body.reason).slice(0, 120)})` : ''}`,
+      });
+      return jsonRes(request, { ok: true, msg: `${give ? 'Assigned' : 'Removed'} @${targetRole.name} on ${body.targetName || targetId}!` });
+    }
+
     // ADMIN ONLY
     if (role !== 'admin') return jsonRes(request, { ok: false, error: 'admin role required' }, 403);
+    if (action === 'roles_save_allowlist') {
+      const ids = [...new Set((Array.isArray(body.mod_safe_role_ids) ? body.mod_safe_role_ids : []).map((x) => String(x || '').match(/\d{15,22}/)?.[0]).filter(Boolean))];
+      const struct = await getGuildStructure();
+      const safeIds = ids.filter((id) => {
+        const r = (struct.roles || []).find((x) => x.id === id);
+        return r && !r.dangerous && !r.aboveBot;
+      });
+      const saved = { mod_safe_role_ids: safeIds };
+      await setMeta('role_manager_settings', saved);
+      return jsonRes(request, { ok: true, roleManagerSettings: saved, msg: `Saved Mod Safe Role Allowlist (${safeIds.length} safe role(s))!` });
+    }
+
+    if (action === 'lore_save_access') {
+      const cfg = body.settings || {};
+      const cleanArr = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map((x) => String(x || '').match(/\d{15,22}/)?.[0]).filter(Boolean))];
+      const saved = {
+        asset_channel_id: String(cfg.asset_channel_id || '').match(/\d{15,22}/)?.[0] || '',
+        forum_channel_id: String(cfg.forum_channel_id || '1579713375850467449').match(/\d{15,22}/)?.[0] || '1579713375850467449',
+        creator_user_ids: [...new Set(['1488893791774441613', ...cleanArr(cfg.creator_user_ids)])],
+        lore_editor_role_ids: cleanArr(cfg.lore_editor_role_ids),
+        site_designer_role_ids: cleanArr(cfg.site_designer_role_ids),
+      };
+      await setMeta('lore_access_settings', saved);
+      return jsonRes(request, { ok: true, loreAccessSettings: saved, msg: 'Saved Lore Studio roles & private asset channel!' });
+    }
+
     if (action === 'sync_commands') {
       const r = await fetch(`${origin}/api/jr?register=${encodeURIComponent(SETUP_SECRET)}&guild=${encodeURIComponent(guildId)}`);
       const j = await r.json().catch(() => ({ ok: false }));
