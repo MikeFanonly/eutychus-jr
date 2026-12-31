@@ -1,5 +1,4 @@
-// Mike's Fanclub — Public Lore Wiki, Starboard Archive, Zero-Storage Discord Proxy,
-// Filtered Comments, Private Creator Studio (20s Sync) & #MiKE-LORE Forum Publisher.
+// Lore wiki, starboard archive, discord asset proxy, comments, creator workspace sync, and forum publisher.
 
 import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
 
@@ -61,7 +60,8 @@ function verifyToken(token) {
 }
 
 async function sb(path, { method = 'GET', body, prefer } = {}) {
-  const headers = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' };
+  const headers = { apikey: SB_KEY, 'Content-Type': 'application/json' };
+  if (SB_KEY && !SB_KEY.startsWith('sb_')) headers.Authorization = `Bearer ${SB_KEY}`;
   if (prefer) headers.Prefer = prefer;
   const res = await fetch(`${SB_URL}/rest/v1/${path}`, {
     method,
@@ -146,7 +146,6 @@ async function getGuildBasics() {
   return memSet('guild_basics', { ownerId: res.data.owner_id, adminBitRoles }, 300_000);
 }
 
-// 5-Tier Live Role Resolution: creator (Pixelmouse) | admin | lore | designer | staff | member | guest
 async function resolveWikiAuth(req) {
   const h = (req.headers.get('authorization') || '').trim();
   const tok = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
@@ -199,7 +198,6 @@ async function resolveWikiAuth(req) {
   return resolved;
 }
 
-// Default clean site config (no hardcoded personal names, no example lore)
 const DEFAULT_SITE_CONFIG = {
   name: "Mike's Lore",
   navBadge: 'Wiki',
@@ -267,7 +265,6 @@ async function getSiteConfig() {
   return { ...DEFAULT_SITE_CONFIG };
 }
 
-// Server-side Explicit Language & Leetspeak Comment Filter
 const BASE_BAD_WORDS = [
   'fuck', 'shit', 'bitch', 'asshole', 'bastard', 'cunt', 'dick', 'cock', 'pussy', 'whore', 'slut',
   'faggot', 'nigger', 'nigga', 'retard', 'kys', 'kill yourself', 'porn', 'hentai', 'nude', 'sex',
@@ -316,14 +313,29 @@ function filterCommentServer(rawText, filterCfg) {
   return { ok: true, text: out, censored: true };
 }
 
-function decodeBase64Image(dataUrl) {
-  const m = String(dataUrl || '').trim().match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
+function decodeBase64File(dataUrl, rawName = '') {
+  const m = String(dataUrl || '').trim().match(/^data:([a-z0-9.+\-\/]+);base64,([A-Za-z0-9+/=]+)$/i);
   if (!m) return null;
-  const mime = m[1] === 'image/jpg' ? 'image/jpeg' : m[1];
+  const mime = m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase();
   const buf = Buffer.from(m[2], 'base64');
   if (!buf.length || buf.length > 6_000_000) return null;
-  const ext = mime.includes('png') ? 'png' : mime.includes('gif') ? 'gif' : mime.includes('webp') ? 'webp' : 'jpg';
-  return { buf, mime, ext };
+  const isImage = /^image\/(png|jpeg|webp|gif)$/.test(mime);
+  const safeBase = String(rawName || '').replace(/[^a-z0-9._-]+/gi, '_').slice(0, 60);
+  let ext = 'bin';
+  if (mime.includes('png')) ext = 'png';
+  else if (mime.includes('jpeg')) ext = 'jpg';
+  else if (mime.includes('gif')) ext = 'gif';
+  else if (mime.includes('webp')) ext = 'webp';
+  else if (mime.includes('pdf')) ext = 'pdf';
+  else if (mime.includes('plain')) ext = 'txt';
+  else if (mime.includes('markdown')) ext = 'md';
+  else if (mime.includes('json')) ext = 'json';
+  else if (mime.includes('mpeg') || mime.includes('mp3')) ext = 'mp3';
+  else if (mime.includes('wav')) ext = 'wav';
+  else if (mime.includes('zip')) ext = 'zip';
+  else if (safeBase.includes('.')) ext = safeBase.split('.').pop().slice(0, 8);
+  const filename = safeBase && safeBase.includes('.') ? safeBase : `file_${Date.now()}_${randomBytes(3).toString('hex')}.${ext}`;
+  return { buf, mime, ext, isImage, filename };
 }
 
 async function addAuditLog({ auth, targetType, targetId, targetTitle, summary, snapshot = null }) {
@@ -362,15 +374,11 @@ async function getForumAvailableTags(forumChannelId) {
   return memSet(cacheKey, tags, 60_000);
 }
 
-// =====================================================================
-// GET ROUTES (Public Wiki, Starboard, What's New, Fresh Discord Proxy, Creator Workspace)
-// =====================================================================
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const action = (searchParams.get('action') || 'public_wiki').trim();
 
-  // 1. ZERO-STORAGE DISCORD FRESH-URL IMAGE PROXY
-  if (action === 'img') {
+  if (action === 'img' || action === 'file') {
     const ch = cleanId(searchParams.get('ch'));
     const msg = cleanId(searchParams.get('msg'));
     const idx = Math.max(0, Math.min(9, Number(searchParams.get('i') || 0)));
@@ -385,7 +393,6 @@ export async function GET(request) {
       });
     }
 
-    // Allowlist check: only serve from Starboard posts, configured #lore-assets, or #MiKE-LORE forum threads!
     const access = await getLoreAccessSettings();
     let allowed = Boolean(access.asset_channel_id && ch === access.asset_channel_id) || ch === access.forum_channel_id;
     if (!allowed) {
@@ -399,7 +406,7 @@ export async function GET(request) {
     if (!allowed) return new Response('forbidden', { status: 403, headers: corsHeaders(request) });
 
     const mRes = await discordApi(`/channels/${ch}/messages/${msg}`);
-    if (!mRes.ok || !mRes.data) return new Response('image not found', { status: 404, headers: corsHeaders(request) });
+    if (!mRes.ok || !mRes.data) return new Response('file not found', { status: 404, headers: corsHeaders(request) });
     const attUrl = mRes.data.attachments?.[idx]?.url || mRes.data.attachments?.[0]?.url || mRes.data.embeds?.[0]?.image?.url || '';
     if (!attUrl) return new Response('no attachment', { status: 404, headers: corsHeaders(request) });
 
@@ -411,7 +418,6 @@ export async function GET(request) {
   }
 
   try {
-    // 2. LIGHTWEIGHT HOMEPAGE "WHAT'S NEW" POPUP FEED
     if (action === 'whats_new') {
       const [siteConfig, latestLore, latestStar] = await Promise.all([
         getSiteConfig(),
@@ -431,7 +437,6 @@ export async function GET(request) {
       }, 200, { 'Cache-Control': 'public, max-age=30' });
     }
 
-    // 3. PUBLIC STARBOARD ARCHIVE FEED
     if (action === 'starboard') {
       const [posts, cfgRows] = await Promise.all([
         sb(`starboard_posts?guild_id=eq.${encodeURIComponent(DEFAULT_GUILD)}&hidden=eq.false&order=msg_created_at.desc&limit=100`).catch(() => []),
@@ -444,7 +449,6 @@ export async function GET(request) {
       }, 200, { 'Cache-Control': 'public, max-age=20' });
     }
 
-    // 4. PUBLIC WIKI + OPTIONAL AUTH CONTEXT FOR lore.html
     if (action === 'public_wiki') {
       const auth = await resolveWikiAuth(request);
       const siteConfig = await getSiteConfig();
@@ -457,7 +461,6 @@ export async function GET(request) {
         auth.perms.logs ? sb('lore_audit_logs?order=created_at.desc&limit=50').catch(() => []) : Promise.resolve([]),
       ]);
 
-      // Group and cap comments per page to siteConfig.commentFilter.maxRecent
       const maxRecent = Math.max(5, Math.min(25, Number(siteConfig.commentFilter?.maxRecent || 15)));
       const commentMap = {};
       const commentTotals = {};
@@ -480,17 +483,18 @@ export async function GET(request) {
       });
     }
 
-    // 5. PRIVATE CREATOR STUDIO LOAD (Strictly Pixelmouse + Admin ONLY!)
     if (action === 'creator_workspace') {
       const auth = await resolveWikiAuth(request);
       if (!auth.loggedIn) return jsonRes(request, { ok: false, error: 'Sign in with Discord first.' }, 401);
       if (!auth.perms.creatorStudio) return jsonRes(request, { ok: false, error: 'Private workspace: Creator and Admin only.' }, 403);
 
       const access = await getLoreAccessSettings();
-      const [wsRows, forumTags, livePages] = await Promise.all([
+      const [wsRows, forumTags, livePages, auditLogs, siteConfig] = await Promise.all([
         sb('creator_workspace?id=eq.main&select=data,updated_by,updated_at').catch(() => []),
         getForumAvailableTags(access.forum_channel_id),
-        sb('lore_pages?select=slug,title,category,status,forum_thread_id&order=updated_at.desc&limit=100').catch(() => []),
+        sb('lore_pages?order=updated_at.desc&limit=150').catch(() => []),
+        sb('lore_audit_logs?order=created_at.desc&limit=50').catch(() => []),
+        getSiteConfig(),
       ]);
       return jsonRes(request, {
         ok: true,
@@ -501,6 +505,8 @@ export async function GET(request) {
         forumChannelId: access.forum_channel_id,
         forumTags,
         livePages: livePages || [],
+        auditLogs: auditLogs || [],
+        siteCategories: Array.isArray(siteConfig.categories) ? siteConfig.categories.map((c) => c.id) : ['Characters', 'Chapters', 'Locations', 'Items'],
       });
     }
 
@@ -510,9 +516,6 @@ export async function GET(request) {
   }
 }
 
-// =====================================================================
-// POST ROUTES (Uploads, Lore Editing, Site Design, Comments, 20s Autosave, Forum Publish)
-// =====================================================================
 export async function POST(request) {
   const { origin } = new URL(request.url);
   const auth = await resolveWikiAuth(request);
@@ -522,7 +525,7 @@ export async function POST(request) {
     const body = await request.json();
     const action = String(body.action || '').trim();
 
-    // 1. ZERO-STORAGE IMAGE UPLOAD TO PRIVATE DISCORD ASSET CHANNEL
+    // Accepts images (compressed) or general files (pdf, txt, md, audio, zip) up to 6 MB
     if (action === 'upload_asset') {
       if (!auth.perms.lore && !auth.perms.design && !auth.perms.creatorStudio) {
         return jsonRes(request, { ok: false, error: 'You do not have upload access.' }, 403);
@@ -530,38 +533,44 @@ export async function POST(request) {
       const access = await getLoreAccessSettings();
       const assetCh = access.asset_channel_id;
       if (!assetCh) {
-        return jsonRes(request, { ok: false, error: 'Set a private Lore Assets channel first in Staff Panel -> Lore & Roles.' }, 400);
+        return jsonRes(request, { ok: false, error: 'Set a private Lore Assets channel first in Staff Panel -> Lore & Access.' }, 400);
       }
-      const img = decodeBase64Image(body.image);
-      if (!img) return jsonRes(request, { ok: false, error: 'Invalid image (PNG, JPG, WebP, or GIF under 6 MB).' }, 400);
+      const rawData = body.file || body.image;
+      const decoded = decodeBase64File(rawData, body.filename || '');
+      if (!decoded) return jsonRes(request, { ok: false, error: 'Invalid or oversized file (max 6 MB).' }, 400);
 
-      let finalBuf = img.buf;
-      let finalMime = img.mime;
-      let finalExt = img.ext;
-      if (img.mime !== 'image/gif') {
+      let finalBuf = decoded.buf;
+      let finalMime = decoded.mime;
+      let finalName = decoded.filename;
+      if (decoded.isImage && decoded.mime !== 'image/gif') {
         try {
           const sharpMod = await import('sharp');
           const sharp = sharpMod.default || sharpMod;
-          finalBuf = await sharp(img.buf).rotate().resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 84 }).toBuffer();
+          finalBuf = await sharp(decoded.buf).rotate().resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 84 }).toBuffer();
           finalMime = 'image/jpeg';
-          finalExt = 'jpg';
+          finalName = `asset_${Date.now()}_${randomBytes(3).toString('hex')}.jpg`;
         } catch {}
       }
-      const filename = `asset_${Date.now()}_${randomBytes(3).toString('hex')}.${finalExt}`;
       const posted = await discordMultipart(
         `/channels/${assetCh}/messages`,
         'POST',
-        { content: `Lore asset uploaded by ${auth.user.username}` },
-        [{ buf: finalBuf, mime: finalMime, filename }],
+        { content: `Lore file uploaded by ${auth.user.username}: ${finalName}` },
+        [{ buf: finalBuf, mime: finalMime, filename: finalName }],
       );
       if (!posted.ok || !posted.data?.id) {
-        return jsonRes(request, { ok: false, error: `Discord asset upload failed (HTTP ${posted.status} - check bot permissions in asset channel).` }, 400);
+        return jsonRes(request, { ok: false, error: `Discord upload failed (HTTP ${posted.status}, check bot permissions in asset channel).` }, 400);
       }
-      const url = `${origin}/api/lore?action=img&ch=${encodeURIComponent(assetCh)}&msg=${encodeURIComponent(posted.data.id)}&i=0`;
-      return jsonRes(request, { ok: true, asset: { ch: assetCh, msg: posted.data.id, i: 0 }, url });
+      const url = `${origin}/api/lore?action=${decoded.isImage ? 'img' : 'file'}&ch=${encodeURIComponent(assetCh)}&msg=${encodeURIComponent(posted.data.id)}&i=0`;
+      return jsonRes(request, {
+        ok: true,
+        asset: { ch: assetCh, msg: posted.data.id, i: 0 },
+        url,
+        filename: body.filename || finalName,
+        mime: finalMime,
+        isImage: decoded.isImage,
+      });
     }
 
-    // 2. SAVE / CREATE LORE PAGE (Creator / Admin / Lore Editor)
     if (action === 'save_page') {
       if (!auth.perms.lore) return jsonRes(request, { ok: false, error: 'Requires Creator, Admin, or Lore Editor role.' }, 403);
       const p = body.page || {};
@@ -608,7 +617,6 @@ export async function POST(request) {
       return jsonRes(request, { ok: true, page: row, msg: `Published "${title}"!` });
     }
 
-    // 3. DELETE LORE PAGE
     if (action === 'delete_page') {
       if (!auth.perms.lore) return jsonRes(request, { ok: false, error: 'Requires Creator, Admin, or Lore Editor role.' }, 403);
       const slug = cleanSlug(body.slug);
@@ -628,7 +636,6 @@ export async function POST(request) {
       return jsonRes(request, { ok: true, msg: `Deleted "${prev.title}" (recoverable from Audit Logs).` });
     }
 
-    // 4. RESTORE PAGE FROM AUDIT LOG SNAPSHOT
     if (action === 'restore_log') {
       if (!auth.perms.lore) return jsonRes(request, { ok: false, error: 'Requires Creator, Admin, or Lore Editor role.' }, 403);
       const logId = String(body.logId || '').trim();
@@ -650,7 +657,6 @@ export async function POST(request) {
       return jsonRes(request, { ok: true, page: snap, msg: `Restored "${snap.title}"!` });
     }
 
-    // 5. SAVE SITE DESIGN / ALL TEXT / COMMENT FILTER
     if (action === 'save_site_config') {
       const onlyFilter = Boolean(body.filterOnly);
       if (onlyFilter) {
@@ -678,7 +684,6 @@ export async function POST(request) {
       return jsonRes(request, { ok: true, siteConfig: next, msg: 'Saved website settings!' });
     }
 
-    // 6. POST COMMENT (Any Server Member — Server-Side Explicit Filter + Anti-Spam!)
     if (action === 'post_comment') {
       if (!auth.inGuild) return jsonRes(request, { ok: false, error: "Join Mike's Fanclub on Discord to post comments." }, 403);
       const slug = cleanSlug(body.slug);
@@ -710,7 +715,6 @@ export async function POST(request) {
       return jsonRes(request, { ok: true, comment, censored: filtered.censored, msg: filtered.censored ? 'Comment posted (filtered).' : 'Comment posted!' });
     }
 
-    // 7. DELETE COMMENT (Staff / Admin / Creator)
     if (action === 'delete_comment') {
       if (!auth.perms.mod) return jsonRes(request, { ok: false, error: 'Requires Staff, Admin, or Creator role.' }, 403);
       const cid = String(body.id || '').trim();
@@ -729,13 +733,12 @@ export async function POST(request) {
       return jsonRes(request, { ok: true, msg: 'Deleted comment.' });
     }
 
-    // 8. PRIVATE CREATOR STUDIO 20-SECOND AUTOSAVE (Pixelmouse + Admin ONLY!)
     if (action === 'creator_autosave') {
       if (!auth.perms.creatorStudio) return jsonRes(request, { ok: false, error: 'Creator & Admin only.' }, 403);
       const data = body.workspace;
       if (!data || typeof data !== 'object') return jsonRes(request, { ok: false, error: 'Invalid workspace payload.' }, 400);
       const rawSize = JSON.stringify(data).length;
-      if (rawSize > 1_500_000) return jsonRes(request, { ok: false, error: 'Workspace JSON too large (upload images via Discord asset uploader, not raw base64).' }, 400);
+      if (rawSize > 1_500_000) return jsonRes(request, { ok: false, error: 'Workspace JSON too large (upload files via the attach button instead of raw data).' }, 400);
 
       await sb('creator_workspace', {
         method: 'POST',
@@ -745,7 +748,6 @@ export async function POST(request) {
       return jsonRes(request, { ok: true, savedAt: new Date().toISOString() });
     }
 
-    // 9. PUBLISH / UPDATE DISCORD FORUM POST IN #MiKE-LORE (1579713375850467449)
     if (action === 'publish_forum_post') {
       if (!auth.perms.creatorStudio) return jsonRes(request, { ok: false, error: 'Creator & Admin only.' }, 403);
       const access = await getLoreAccessSettings();
@@ -754,7 +756,6 @@ export async function POST(request) {
       const title = String(fp.title || '').trim().slice(0, 100);
       if (!title) return jsonRes(request, { ok: false, error: 'Forum post title is required.' }, 400);
 
-      // Build clean Discord markdown message matching the #MiKE-LORE forum format
       const chunks = [];
       if (fp.body && String(fp.body).trim()) chunks.push(String(fp.body).trim());
       for (const sec of (Array.isArray(fp.sections) ? fp.sections : [])) {
@@ -767,7 +768,6 @@ export async function POST(request) {
       }
       const content = chunks.join('\n\n').slice(0, 1980) || title;
 
-      // Resolve applied_tags (accept real tag IDs directly, or match by tag name against Discord's available_tags)
       const availTags = await getForumAvailableTags(forumCh);
       const appliedTags = [];
       for (const rawTag of (Array.isArray(fp.tags) ? fp.tags : [])) {
@@ -778,15 +778,14 @@ export async function POST(request) {
         if (hit && !appliedTags.includes(hit.id) && appliedTags.length < 5) appliedTags.push(hit.id);
       }
 
-      // Prepare optional uploaded image files (either fresh base64 or re-fetched from asset URL)
       const files = [];
       const rawImgs = Array.isArray(fp.images) ? fp.images.slice(0, 4) : [];
       for (let i = 0; i < rawImgs.length; i++) {
         const src = String(rawImgs[i] || '').trim();
-        if (src.startsWith('data:image/')) {
-          const dec = decodeBase64Image(src);
+        if (src.startsWith('data:')) {
+          const dec = decodeBase64File(src);
           if (dec) files.push({ buf: dec.buf, mime: dec.mime, filename: `lore_${i}.${dec.ext}` });
-        } else if (src.includes('/api/lore?action=img')) {
+        } else if (src.includes('/api/lore?action=img') || src.includes('/api/lore?action=file')) {
           try {
             const r = await fetch(src, { redirect: 'follow', signal: AbortSignal.timeout(7000) });
             if (r.ok) {
@@ -803,14 +802,12 @@ export async function POST(request) {
       let updatedExisting = false;
 
       if (threadId) {
-        // Unarchive & unlock first so Discord allows editing the starter message and thread properties!
         await discordApi(`/channels/${threadId}`, { method: 'PATCH', body: { archived: false, locked: false } });
         const thPatch = await discordApi(`/channels/${threadId}`, {
           method: 'PATCH',
           body: { name: title, ...(appliedTags.length ? { applied_tags: appliedTags } : {}) },
         });
         if (thPatch.ok) {
-          // In Discord forums, the starter message ID equals the thread ID!
           const msgRes = files.length
             ? await discordMultipart(`/channels/${threadId}/messages/${threadId}`, 'PATCH', { content, allowed_mentions: { parse: [] } }, files)
             : await discordApi(`/channels/${threadId}/messages/${threadId}`, { method: 'PATCH', body: { content, allowed_mentions: { parse: [] } } });
@@ -828,16 +825,14 @@ export async function POST(request) {
           ? await discordMultipart(`/channels/${forumCh}/threads`, 'POST', threadPayload, files)
           : await discordApi(`/channels/${forumCh}/threads`, { method: 'POST', body: threadPayload });
         if (!created.ok || !created.data?.id) {
-          return jsonRes(request, { ok: false, error: `Discord rejected forum post (HTTP ${created.status}: ${created.raw?.slice(0, 140) || 'check bot perms & required tags'})` }, 400);
+          return jsonRes(request, { ok: false, error: `Discord rejected forum post (HTTP ${created.status}: ${created.raw?.slice(0, 140) || 'check bot perms and required tags'})` }, 400);
         }
         threadId = created.data.id;
         relatedMsgId = '';
       }
 
-      // Send or edit optional `Related:` reply
       const relItems = String(fp.relatedText || '').split(',').map((s) => s.trim()).filter(Boolean);
       if (fp.relatedOn && relItems.length) {
-        // Link to existing live lore pages or other posted forum threads when names match!
         const pages = await sb('lore_pages?select=slug,title,forum_thread_id&limit=150').catch(() => []);
         const formatted = relItems.map((nm) => {
           const hit = (pages || []).find((x) => x.title.toLowerCase() === nm.toLowerCase());
@@ -862,7 +857,6 @@ export async function POST(request) {
         }
       }
 
-      // Apply Pin & Lock/Close state if requested (Pin BEFORE locking/archiving!)
       if (fp.pinned) {
         await discordApi(`/channels/${threadId}`, { method: 'PATCH', body: { flags: 2 } }).catch(() => {});
       }
