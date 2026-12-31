@@ -8,9 +8,9 @@ import {
   runCommunityTick,
 } from '../lib/community.mjs';
 
-const APP_ID = process.env.JR_APP_ID;
-const PUBLIC_KEY = process.env.JR_PUBLIC_KEY;
-const BOT_TOKEN = process.env.JR_BOT_TOKEN;
+const APP_ID = (process.env.JR_APP_ID || '').trim();
+const PUBLIC_KEY = (process.env.JR_PUBLIC_KEY || '').trim();
+const BOT_TOKEN = (process.env.JR_BOT_TOKEN || '').trim();
 const SETUP_SECRET = (process.env.JR_SETUP_SECRET || '').trim();
 const CROWN_ROLE_ID = process.env.CROWN_ROLE_ID || '';
 const ADMIN_ROLE_IDS = (process.env.ADMIN_ROLE_IDS || process.env.ADMIN_ROLE_ID || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -22,8 +22,8 @@ const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const GEMINI_VISION_MODEL = (process.env.GEMINI_VISION_MODEL || 'gemini-helium').trim();
 const REDDIT_CLIENT_ID = (process.env.REDDIT_CLIENT_ID || '').trim();
 const REDDIT_CLIENT_SECRET = (process.env.REDDIT_CLIENT_SECRET || '').trim();
-const SB_URL = process.env.SUPABASE_URL;
-const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY;
+const SB_URL = (process.env.SUPABASE_URL || '').trim();
+const SB_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || '').trim();
 
 const V2_FLAG = 32768; // IS_COMPONENTS_V2 (1 << 15)
 const PASS_XP_PER_LVL = 550;
@@ -1120,7 +1120,8 @@ function verifySig(rawBuf, sig, ts) {
 }
 
 async function sb(path, { method = 'GET', body, prefer } = {}) {
-  const headers = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' };
+  const headers = { apikey: SB_KEY, 'Content-Type': 'application/json' };
+  if (SB_KEY && !SB_KEY.startsWith('sb_')) headers.Authorization = `Bearer ${SB_KEY}`;
   if (prefer) headers.Prefer = prefer;
   const res = await fetch(`${SB_URL}/rest/v1/${path}`, {
     method,
@@ -3057,15 +3058,24 @@ export async function GET(request) {
   } else {
     return new Response('ok', { status: 200, headers: NO_CACHE });
   }
-  const guildId = (searchParams.get('guild') || process.env.GUILD_ID || '').trim();
+  const DEFAULT_GUILD = (process.env.GUILD_ID || '1576840159599665154').trim();
+  const guildId = (searchParams.get('guild') || DEFAULT_GUILD).trim();
   const base = `https://discord.com/api/v10/applications/${APP_ID}`;
   const targetUrl = guildId ? `${base}/guilds/${guildId}/commands` : `${base}/commands`;
-  const staleUrl = guildId ? `${base}/commands` : (process.env.GUILD_ID ? `${base}/guilds/${process.env.GUILD_ID.trim()}/commands` : null);
+  const staleUrl = guildId ? `${base}/commands` : (DEFAULT_GUILD ? `${base}/guilds/${DEFAULT_GUILD}/commands` : null);
   const headers = { Authorization: `Bot ${BOT_TOKEN}`, 'Content-Type': 'application/json' };
-  const registered = await fetch(targetUrl, { method: 'PUT', headers, body: JSON.stringify([...COMMANDS, ...COMMUNITY_COMMANDS]) });
+
+  const deduped = new Map();
+  for (const c of [...COMMANDS, ...COMMUNITY_COMMANDS]) {
+    if (c && c.name) deduped.set(String(c.name).toLowerCase(), c);
+  }
+  const payload = [...deduped.values()];
+
+  const registered = await fetch(targetUrl, { method: 'PUT', headers, body: JSON.stringify(payload) });
   const registeredText = await registered.text();
   let data = null;
   try { data = registeredText ? JSON.parse(registeredText) : null; } catch {}
+
   let cleared = null;
   if (registered.ok && staleUrl) {
     const cleanup = await fetch(staleUrl, { method: 'PUT', headers, body: '[]' });
@@ -3074,7 +3084,11 @@ export async function GET(request) {
     try { cleanupData = cleanupText ? JSON.parse(cleanupText) : null; } catch {}
     cleared = { ok: cleanup.ok, status: cleanup.status, data: cleanupData };
   }
-  return Response.json({ ok: registered.ok && (!cleared || cleared.ok), scope: guildId ? 'guild' : 'global', count: Array.isArray(data) ? data.length : 0, data, stale_scope_cleared: cleared });
+
+  return Response.json(
+    { ok: registered.ok && (!cleared || cleared.ok), scope: guildId ? 'guild' : 'global', count: Array.isArray(data) ? data.length : 0, data, stale_scope_cleared: cleared },
+    { headers: NO_CACHE }
+  );
 }
 
 // ===== MAIN INTERACTION ROUTER =====
