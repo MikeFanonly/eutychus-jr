@@ -957,6 +957,7 @@ function buildCardMessage(origin, view, targetId, targetName, avatarHash) {
 }
 
 async function buildRankingsPayload(origin, tab, targetId) {
+  await healDirtyNames();
   const safeTab = ['chips', 'rodents', 'fastest', 'squads'].includes(tab) ? tab : 'chips';
   const imgUrl = animUrl(origin, { view: 'rankings', tab: safeTab, uid: targetId || '' });
 
@@ -1153,20 +1154,155 @@ function addDailyEarnPatch(user, source, amount) {
   return { daily_earn_log: log };
 }
 
+const AESTHETIC_CHAR_MAP = {
+  '\uAA96': 'a', '\uAA80': 'k', '\uAA84': 'c', '\uAA8A': 's', '\uAA94': 't',
+  '\u1D00': 'A', '\u0299': 'B', '\u1D04': 'C', '\u1D05': 'D', '\u1D07': 'E',
+  '\uA730': 'F', '\u0262': 'G', '\u029C': 'H', '\u026A': 'I', '\u1D0A': 'J',
+  '\u1D0B': 'K', '\u029F': 'L', '\u1D0D': 'M', '\u0274': 'N', '\u1D0F': 'O',
+  '\u1D18': 'P', '\u0280': 'R', '\uA731': 'S', '\u1D1B': 'T', '\u1D1C': 'U',
+  '\u1D20': 'V', '\u1D21': 'W', '\u028F': 'Y', '\u1D22': 'Z',
+  '\u0251': 'a', '\u0261': 'g', '\u0131': 'i', '\u028A': 'u', '\u0142': 'l',
+  '\u00D8': 'O', '\u00F8': 'o', '\u2113': 'l', '\u2122': 'TM',
+};
+const INVISIBLE_CHAR_RE = /^[\u0000-\u001F\u007F-\u009F\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\uFFF0-\uFFFF]$/;
+
+function isEmojiCodePoint(cp) {
+  return (cp >= 0x1F000 && cp <= 0x1FAFF) || (cp >= 0x1F1E6 && cp <= 0x1F1FF);
+}
+
+function isCardSupportedChar(ch) {
+  const cp = ch.codePointAt(0);
+  if (INVISIBLE_CHAR_RE.test(ch) || (cp >= 0xE0100 && cp <= 0xE01EF)) return true;
+  if ((cp >= 0x0020 && cp <= 0x02AF) || (cp >= 0x0370 && cp <= 0x04FF) || (cp >= 0x1D00 && cp <= 0x1DBF) || (cp >= 0x2000 && cp <= 0x27BF)) {
+    return true;
+  }
+  if (AESTHETIC_CHAR_MAP[ch]) return true;
+  const nfkd = ch.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  if (nfkd && /^[\x20-\x7E]+$/.test(nfkd)) return true;
+  return false;
+}
+
+function isDisplayableName(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s.toLowerCase() === 'member') return false;
+  let visibleAlnum = 0;
+  let nonEmojiVisible = 0;
+  let supportedNonEmoji = 0;
+  for (const ch of Array.from(s.normalize('NFC'))) {
+    const cp = ch.codePointAt(0);
+    if (INVISIBLE_CHAR_RE.test(ch) || (cp >= 0xE0100 && cp <= 0xE01EF) || /\s/.test(ch)) continue;
+    // Allow decorative emojis alongside readable text (chips.mjs skips unrenderable emoji cleanly without boxes)
+    if (isEmojiCodePoint(cp)) continue;
+    nonEmojiVisible++;
+    if (isCardSupportedChar(ch)) {
+      supportedNonEmoji++;
+      const mapped = AESTHETIC_CHAR_MAP[ch] || ch.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+      if (/[A-Za-z0-9\u00C0-\u024F\u0370-\u04FF]/.test(mapped)) visibleAlnum++;
+    }
+  }
+  if (visibleAlnum === 0 || nonEmojiVisible === 0) return false;
+  return (supportedNonEmoji / nonEmojiVisible) >= 0.5;
+}
+
+function clipName(raw, max = 32) {
+  return Array.from(String(raw || '').trim()).slice(0, max).join('');
+}
+
+function pickCleanName(userObj, memberObj = null, fallback = null) {
+  const nick = String(memberObj?.nick || '').trim();
+  if (isDisplayableName(nick)) return clipName(nick, 32);
+  const gname = String(userObj?.global_name || '').trim();
+  if (isDisplayableName(gname)) return clipName(gname, 32);
+  const handle = String(userObj?.username || '').trim();
+  if (handle && /^[\x20-\x7E]+$/.test(handle)) return clipName(handle, 32);
+  return fallback ? clipName(fallback, 32) : null;
+}
+
+async function fetchDiscordCleanName(uid) {
+  if (!BOT_TOKEN || !uid) return { name: null, avatar: null, notFound: false };
+  try {
+    const res = await fetch(`https://discord.com/api/v10/users/${encodeURIComponent(uid)}`, {
+      headers: { Authorization: `Bot ${BOT_TOKEN}` },
+      signal: AbortSignal.timeout(1800),
+    });
+    if (res.status === 404) return { name: null, avatar: null, notFound: true };
+    if (!res.ok) return { name: null, avatar: null, notFound: false };
+    const du = await res.json();
+    return { name: pickCleanName(du), avatar: du?.avatar || null, notFound: false };
+  } catch {
+    return { name: null, avatar: null, notFound: false };
+  }
+}
+
+let _lastNameHealAt = 0;
+const _unhealableIds = new Set();
+async function healDirtyNames(force = false) {
+  if (!BOT_TOKEN) return { fixed: 0, remaining: 0 };
+  if (!force && Date.now() - _lastNameHealAt < 60_000) return { fixed: 0, remaining: 0 };
+  try {
+    const rows = await sb('economy_users?select=user_id,username,avatar_hash&order=wallet.desc&limit=200');
+    const bad = (rows || []).filter((r) => !isDisplayableName(r.username) && (force || !_unhealableIds.has(r.user_id)));
+    _lastNameHealAt = Date.now();
+    if (!bad.length) return { fixed: 0, remaining: 0 };
+    const cap = force ? 25 : 10;
+    const queue = bad.slice(0, cap);
+    let fixed = 0;
+    for (let i = 0; i < queue.length; i += 5) {
+      await Promise.all(queue.slice(i, i + 5).map(async (r) => {
+        const fetched = await fetchDiscordCleanName(r.user_id);
+        if (!fetched.name) {
+          if (fetched.notFound && _unhealableIds.size < 500) _unhealableIds.add(r.user_id);
+          return;
+        }
+        const patch = {};
+        if (fetched.name !== r.username) patch.username = fetched.name;
+        if (fetched.avatar && !r.avatar_hash) patch.avatar_hash = fetched.avatar;
+        if (Object.keys(patch).length) {
+          await saveUser(r.user_id, patch).catch(() => {});
+          fixed++;
+        }
+      }));
+    }
+    return { fixed, remaining: Math.max(0, bad.length - fixed) };
+  } catch {
+    return { fixed: 0, remaining: 0 };
+  }
+}
+
 async function getUser(uid, uname, avHash = null) {
   const rows = await sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}&select=*`);
+  const safeUname = isDisplayableName(uname) ? clipName(uname, 32) : (uname && /^[\x20-\x7E]+$/.test(String(uname).trim()) && String(uname).trim().toLowerCase() !== 'member' ? clipName(uname, 32) : null);
   if (rows && rows[0]) {
     const patch = {};
-    if (uname && rows[0].username !== uname) patch.username = uname;
-    if (avHash && avHash !== '0' && rows[0].avatar_hash !== avHash) patch.avatar_hash = avHash;
+    let resolvedName = safeUname;
+    let resolvedAv = avHash && avHash !== '0' ? avHash : null;
+    const existingBad = !isDisplayableName(rows[0].username);
+    if (!resolvedName && existingBad) {
+      const fetched = await fetchDiscordCleanName(uid);
+      if (fetched.name) resolvedName = fetched.name;
+      if (!resolvedAv && fetched.avatar) resolvedAv = fetched.avatar;
+    }
+    if (resolvedName && rows[0].username !== resolvedName) patch.username = resolvedName;
+    if (resolvedAv && rows[0].avatar_hash !== resolvedAv) patch.avatar_hash = resolvedAv;
     if (Object.keys(patch).length) {
-      sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, { method: 'PATCH', body: patch }).catch(() => {});
+      if (existingBad) {
+        await sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, { method: 'PATCH', body: patch }).catch(() => {});
+      } else {
+        sb(`economy_users?user_id=eq.${encodeURIComponent(uid)}`, { method: 'PATCH', body: patch }).catch(() => {});
+      }
       Object.assign(rows[0], patch);
     }
     return rows[0];
   }
-  const body = { user_id: uid, username: uname || 'member' };
-  if (avHash && avHash !== '0') body.avatar_hash = avHash;
+  let finalName = safeUname;
+  let finalAv = avHash && avHash !== '0' ? avHash : null;
+  if (!finalName) {
+    const fetched = await fetchDiscordCleanName(uid);
+    if (fetched.name) finalName = fetched.name;
+    if (!finalAv && fetched.avatar) finalAv = fetched.avatar;
+  }
+  const body = { user_id: uid, username: finalName || 'member' };
+  if (finalAv) body.avatar_hash = finalAv;
   const created = await sb('economy_users', {
     method: 'POST',
     prefer: 'return=representation',
@@ -3051,6 +3187,14 @@ export async function GET(request) {
     }
   }
 
+  if (searchParams.has('fixnames')) {
+    if (!SETUP_SECRET || (searchParams.get('fixnames') || '').trim() !== SETUP_SECRET) {
+      return Response.json({ ok: false, error: 'unauthorized' }, { status: 401, headers: NO_CACHE });
+    }
+    const res = await healDirtyNames(true);
+    return Response.json({ ok: true, ...res }, { headers: NO_CACHE });
+  }
+
   if (searchParams.has('register')) {
     if (!SETUP_SECRET || (searchParams.get('register') || '').trim() !== SETUP_SECRET) {
       return Response.json({ ok: false, error: 'wrong register secret' }, { status: 401, headers: NO_CACHE });
@@ -3095,7 +3239,7 @@ export async function GET(request) {
 async function handleInteraction(ix, origin) {
   const dUser = ix.member?.user || ix.user;
   const uid = dUser.id;
-  const uname = dUser.global_name || dUser.username;
+  const uname = pickCleanName(dUser, ix.member, dUser.username || 'member');
 
   try {
     if (isCommunityInteraction(ix)) {
@@ -4336,7 +4480,7 @@ async function handleInteraction(ix, origin) {
         if (!isAdminMember(ix)) return reply('admins only.', { ephemeral: true });
         const act = opts.action, targetId = opts.member;
         const resolved = targetId ? ix.data.resolved?.users?.[targetId] : null;
-        const targetName = resolved?.global_name || resolved?.username || targetId;
+        const targetName = pickCleanName(resolved, targetId ? ix.data.resolved?.members?.[targetId] : null);
         const amt = Number(opts.amount || 0), val = (opts.value || '').trim();
 
         if (act === 'bypass') {
@@ -4432,7 +4576,7 @@ async function handleInteraction(ix, origin) {
       // ===== ECONOMY GUARD =====
       const [settings, user, perks, emMap] = await Promise.all([
         getMeta('settings', { maintenance: false, disabled_games: [], market_bias: {} }, 15000),
-        getUser(uid, uname),
+        getUser(uid, uname, dUser.avatar),
         getRolePerks(ix),
         getAppEmojis(),
       ]);
@@ -4493,7 +4637,7 @@ async function handleInteraction(ix, origin) {
           return reply(`wait **${fmtWait(4 * 3600e3 - (Date.now() - lastLuck))}** before using \`/luck\` again.`, { ephemeral: true });
         }
         const resolved = ix.data.resolved?.users?.[targetId];
-        const tUser = await getUser(targetId, resolved?.global_name || resolved?.username || 'member');
+        const tUser = await getUser(targetId, pickCleanName(resolved, ix.data.resolved?.members?.[targetId]));
         const mySt = { ...(user.stats || {}), cd_luck_ts: Date.now() };
         if (act === 'cheer') {
           mySt.cheers_sent = Number(mySt.cheers_sent || 0) + 1;
@@ -4518,8 +4662,11 @@ async function handleInteraction(ix, origin) {
         const view = opts.view || 'wallet';
         const targetId = opts.member || uid;
         const resolved = opts.member ? ix.data.resolved?.users?.[targetId] : dUser;
-        const targetName = resolved?.global_name || resolved?.username || uname;
-        if (targetId !== uid) await getUser(targetId, targetName, resolved?.avatar).catch(() => {});
+        let targetName = opts.member ? pickCleanName(resolved, ix.data.resolved?.members?.[targetId]) : uname;
+        if (targetId !== uid) {
+          const tu = await getUser(targetId, targetName, resolved?.avatar).catch(() => null);
+          if (!targetName && tu?.username) targetName = tu.username;
+        }
         return { type: 4, data: buildCardMessage(origin, view, targetId, targetName, resolved?.avatar || '0') };
       }
 
@@ -4532,7 +4679,7 @@ async function handleInteraction(ix, origin) {
       if (cmd === 'zoo' || cmd === 'stats') {
         const targetId = opts.member || uid;
         const resolved = opts.member ? ix.data.resolved?.users?.[targetId] : dUser;
-        const tUser = targetId === uid ? user : await getUser(targetId, resolved?.global_name || resolved?.username);
+        const tUser = targetId === uid ? user : await getUser(targetId, pickCleanName(resolved, ix.data.resolved?.members?.[targetId]));
         return { type: 4, data: await renderHubPayload(origin, uid, targetId, cmd === 'stats' ? 'stats' : 'zoo', 0, '', tUser) };
       }
 
@@ -4553,7 +4700,7 @@ async function handleInteraction(ix, origin) {
         const species = allSp.find((s) => s.id === sid);
         if (!species) return reply('unknown species ID.', { ephemeral: true });
 
-        const tName = ix.data.resolved?.users?.[targetId]?.global_name || ix.data.resolved?.users?.[targetId]?.username;
+        const tName = pickCleanName(ix.data.resolved?.users?.[targetId], ix.data.resolved?.members?.[targetId]);
         await sb(`user_rodents?user_id=eq.${encodeURIComponent(uid)}&species_id=eq.${encodeURIComponent(sid)}`, { method: 'PATCH', body: { count: Number(owned[0].count) - 1 } });
         const tRows = await sb(`user_rodents?user_id=eq.${encodeURIComponent(targetId)}&species_id=eq.${encodeURIComponent(sid)}&select=*`);
         await getUser(targetId, tName);
@@ -4635,7 +4782,7 @@ async function handleInteraction(ix, origin) {
             return reply(`squad catching its breath - next battle in **${fmtWait(2 * 3600e3 - (Date.now() - lastBat))}**.`, { ephemeral: true });
           }
           const [opp, oppOwned] = await Promise.all([
-            getUser(oppId, ix.data.resolved?.users?.[oppId]?.global_name || ix.data.resolved?.users?.[oppId]?.username),
+            getUser(oppId, pickCleanName(ix.data.resolved?.users?.[oppId], ix.data.resolved?.members?.[oppId])),
             sb(`user_rodents?user_id=eq.${encodeURIComponent(oppId)}&select=species_id,count`),
           ]);
           const oppCounts = Object.fromEntries((oppOwned || []).map((r) => [r.species_id, Number(r.count || 1)]));
@@ -4680,7 +4827,7 @@ async function handleInteraction(ix, origin) {
         const targetId = opts.target, amt = opts.amount || 200;
         if (targetId === uid || ix.data.resolved?.users?.[targetId]?.bot) return reply('pick a member.', { ephemeral: true });
         if (wallet < amt) return reply(`only have **${chips(wallet)}**.`, { ephemeral: true });
-        const target = await getUser(targetId, ix.data.resolved?.users?.[targetId]?.global_name || ix.data.resolved?.users?.[targetId]?.username);
+        const target = await getUser(targetId, pickCleanName(ix.data.resolved?.users?.[targetId], ix.data.resolved?.members?.[targetId]));
         const newBounty = Number(target.bounty || 0) + amt;
         await Promise.all([saveUser(uid, { wallet: wallet - amt }), saveUser(targetId, { bounty: newBounty })]);
         return reply(`posted **${chips(amt)}** on <@${targetId}>. total bounty: **${chips(newBounty)}**.`, { title: 'Bounty Posted' });
@@ -4737,7 +4884,7 @@ async function handleInteraction(ix, origin) {
         if (targetId === uid || ix.data.resolved?.users?.[targetId]?.bot) return reply('pick a member.', { ephemeral: true });
         if (wallet < amt) return reply(`only have **${chips(wallet)}**.`, { ephemeral: true });
         const hasDodge = Number(user.tax_dodges || 0) > 0, tax = hasDodge ? 0 : Math.max(1, Math.floor(amt * 0.05)), sent = amt - tax;
-        const target = await getUser(targetId, ix.data.resolved?.users?.[targetId]?.global_name || ix.data.resolved?.users?.[targetId]?.username);
+        const target = await getUser(targetId, pickCleanName(ix.data.resolved?.users?.[targetId], ix.data.resolved?.members?.[targetId]));
         await Promise.all([saveUser(uid, { wallet: wallet - amt, ...(hasDodge ? { tax_dodges: Number(user.tax_dodges) - 1 } : {}) }), saveUser(targetId, { wallet: Number(target.wallet) + sent })]);
         return reply(`sent **${chips(sent)}** to <@${targetId}>${hasDodge ? ' (tax dodge)' : ` (-${tax} tax)`}. wallet: **${chips(wallet - amt)}**.`);
       }
@@ -4894,8 +5041,8 @@ async function handleInteraction(ix, origin) {
           const targetId = opts.target, bet = Math.max(50, opts.bet || 100);
           if (!targetId || targetId === uid || ix.data.resolved?.users?.[targetId]?.bot) return reply('pick a real `target` to duel.', { ephemeral: true });
           if (wallet < bet) return reply(`only have **${chips(wallet)}**.`, { ephemeral: true });
-          const targetName = ix.data.resolved?.users?.[targetId]?.global_name || ix.data.resolved?.users?.[targetId]?.username || 'member';
-          const target = await getUser(targetId, targetName);
+          const target = await getUser(targetId, pickCleanName(ix.data.resolved?.users?.[targetId], ix.data.resolved?.members?.[targetId]));
+          const targetName = target.username || 'member';
           if (Number(target.wallet) < bet) return reply(`<@${targetId}> only has **${chips(target.wallet)}**.`, { ephemeral: true });
           const duelId = shortId();
           await Promise.all([saveUser(uid, { stats: { ...(user.stats || {}), cd_duel_ts: Date.now() } }), sb('economy_duels', { method: 'POST', body: { id: duelId, p1_id: uid, p1_name: uname, p2_id: targetId, p2_name: targetName, bet, trap_idx: rand(0, 5), opened: [], turn_id: targetId, status: 'pending' } })]);
@@ -4925,7 +5072,7 @@ async function handleInteraction(ix, origin) {
           const targetId = opts.target;
           if (!targetId || targetId === uid || ix.data.resolved?.users?.[targetId]?.bot) return reply('pick a member.', { ephemeral: true });
           if (wallet < 200) return reply('need **200 cheese chips** for bail.', { ephemeral: true });
-          const victim = await getUser(targetId), vWallet = Number(victim.wallet);
+          const victim = await getUser(targetId, pickCleanName(ix.data.resolved?.users?.[targetId], ix.data.resolved?.members?.[targetId])), vWallet = Number(victim.wallet);
           if (victim.ghost_cloak_until && new Date(victim.ghost_cloak_until).getTime() > Date.now()) return reply(`<@${targetId}> is ghost cloaked.`, { ephemeral: true });
           if (vWallet < 200) return reply(`<@${targetId}> barely has 200 cheese chips.`, { ephemeral: true });
           if (victim.rob_shield_until && new Date(victim.rob_shield_until).getTime() > Date.now()) return reply(`<@${targetId}> was hit recently.`, { ephemeral: true });
