@@ -42,6 +42,7 @@ const esc = (s) => String(s || '')
 
 const num = (n) => Number(n || 0).toLocaleString();
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const clipChars = (s, max) => Array.from(String(s || '')).slice(0, max).join('');
 
 function hash32(str) {
   let h = 2166136261;
@@ -77,9 +78,9 @@ function getStockPriceAt(stock, hourBucket, biasMap = {}) {
 
 async function sb(path) {
   try {
-    const res = await fetch(`${SB_URL}/rest/v1/${path}`, {
-      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` },
-    });
+    const headers = { apikey: SB_KEY };
+    if (SB_KEY && !SB_KEY.startsWith('sb_')) headers.Authorization = `Bearer ${SB_KEY}`;
+    const res = await fetch(`${SB_URL}/rest/v1/${path}`, { headers });
     if (!res.ok) return [];
     return res.json();
   } catch {
@@ -102,44 +103,166 @@ async function fetchAvatarDataUri(url) {
   }
 }
 
-// ===== REAL FILLED GEOMETRIC TYPOGRAPHY ENGINE (opentype.js + @fontsource/outfit) =====
-let _fontsPromise = null;
+// ===== REAL FILLED GEOMETRIC TYPOGRAPHY ENGINE (opentype.js + @fontsource/outfit + Unicode Fallbacks) =====
+const AESTHETIC_CHAR_MAP = {
+  '\uAA96': 'a', '\uAA80': 'k', '\uAA84': 'c', '\uAA8A': 's', '\uAA94': 't',
+  '\u1D00': 'A', '\u0299': 'B', '\u1D04': 'C', '\u1D05': 'D', '\u1D07': 'E',
+  '\uA730': 'F', '\u0262': 'G', '\u029C': 'H', '\u026A': 'I', '\u1D0A': 'J',
+  '\u1D0B': 'K', '\u029F': 'L', '\u1D0D': 'M', '\u0274': 'N', '\u1D0F': 'O',
+  '\u1D18': 'P', '\u0280': 'R', '\uA731': 'S', '\u1D1B': 'T', '\u1D1C': 'U',
+  '\u1D20': 'V', '\u1D21': 'W', '\u028F': 'Y', '\u1D22': 'Z',
+  '\u0251': 'a', '\u0261': 'g', '\u0131': 'i', '\u028A': 'u', '\u0142': 'l',
+  '\u00D8': 'O', '\u00F8': 'o', '\u2113': 'l', '\u2122': 'TM',
+};
+const INVISIBLE_CHAR_RE = /^[\u0000-\u001F\u007F-\u009F\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\uFFF0-\uFFFF]$/;
+
+function isValidFontBytes(buf) {
+  if (!buf || buf.length < 1000) return false;
+  const h = buf.subarray(0, 4).toString('latin1');
+  return h === '\x00\x01\x00\x00' || h === 'OTTO' || h === 'true' || h === 'ttcf' || h === 'wOFF';
+}
+
+function firstRenderableInitial(raw) {
+  for (const ch of Array.from(String(raw || '').normalize('NFC'))) {
+    const mapped = AESTHETIC_CHAR_MAP[ch] || ch.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+    if (/[A-Za-z0-9\u00C0-\u024F\u0370-\u04FF]/.test(mapped)) {
+      return (Array.from(mapped)[0] || 'M').toUpperCase();
+    }
+  }
+  return 'M';
+}
+
+let _fontsCache = null;
+let _fontsRetryAfter = 0;
+let _fontsInFlight = null;
+
 async function loadFonts() {
-  if (_fontsPromise) return _fontsPromise;
-  _fontsPromise = (async () => {
+  if (_fontsCache && (_fontsRetryAfter === 0 || Date.now() < _fontsRetryAfter)) return _fontsCache;
+  if (_fontsInFlight) return _fontsInFlight;
+
+  _fontsInFlight = (async () => {
     try {
       const otMod = await import('opentype.js');
       const opentype = otMod.default || otMod;
       const req = createRequire(import.meta.url);
 
-      const loadOne = async (pkgRel, cdnUrl) => {
-        try {
-          const p = req.resolve(pkgRel);
-          const buf = fs.readFileSync(p);
-          return opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
-        } catch {
+      const loadOne = async (existing, pkgRel, cdnUrls, tmpPath = null) => {
+        if (existing) return existing;
+        if (pkgRel) {
           try {
-            const r = await fetch(cdnUrl, { signal: AbortSignal.timeout(2500) });
-            if (r.ok) return opentype.parse(await r.arrayBuffer());
+            const p = req.resolve(pkgRel);
+            const buf = fs.readFileSync(p);
+            return opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
           } catch {}
-          return null;
         }
+        if (tmpPath && fs.existsSync(tmpPath)) {
+          try {
+            const buf = fs.readFileSync(tmpPath);
+            if (isValidFontBytes(buf)) {
+              return opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+            }
+            fs.unlinkSync(tmpPath);
+          } catch {
+            try { fs.unlinkSync(tmpPath); } catch {}
+          }
+        }
+        const urls = Array.isArray(cdnUrls) ? cdnUrls : [cdnUrls];
+        for (const u of urls) {
+          if (!u) continue;
+          try {
+            const r = await fetch(u, { signal: AbortSignal.timeout(4500) });
+            if (!r.ok) continue;
+            const buf = Buffer.from(await r.arrayBuffer());
+            if (!isValidFontBytes(buf)) continue;
+            const parsed = opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+            if (tmpPath) {
+              try { fs.writeFileSync(tmpPath, buf); } catch {}
+            }
+            return parsed;
+          } catch {}
+        }
+        return null;
       };
 
-      const [bold, regular] = await Promise.all([
-        loadOne('@fontsource/outfit/files/outfit-latin-800-normal.woff', 'https://cdn.jsdelivr.net/npm/@fontsource/outfit/files/outfit-latin-800-normal.woff'),
-        loadOne('@fontsource/outfit/files/outfit-latin-600-normal.woff', 'https://cdn.jsdelivr.net/npm/@fontsource/outfit/files/outfit-latin-600-normal.woff'),
+      const prev = _fontsCache || {};
+      const [bold, regular, boldExt, regularExt, uniBold, symFont] = await Promise.all([
+        loadOne(prev.bold, '@fontsource/outfit/files/outfit-latin-800-normal.woff', 'https://cdn.jsdelivr.net/npm/@fontsource/outfit/files/outfit-latin-800-normal.woff'),
+        loadOne(prev.regular, '@fontsource/outfit/files/outfit-latin-600-normal.woff', 'https://cdn.jsdelivr.net/npm/@fontsource/outfit/files/outfit-latin-600-normal.woff'),
+        loadOne(prev.boldExt, '@fontsource/outfit/files/outfit-latin-ext-800-normal.woff', 'https://cdn.jsdelivr.net/npm/@fontsource/outfit/files/outfit-latin-ext-800-normal.woff'),
+        loadOne(prev.regularExt, '@fontsource/outfit/files/outfit-latin-ext-600-normal.woff', 'https://cdn.jsdelivr.net/npm/@fontsource/outfit/files/outfit-latin-ext-600-normal.woff'),
+        loadOne(prev.uniBold, null, [
+          'https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSans-Bold.ttf',
+          'https://cdn.jsdelivr.net/gh/notofonts/latin-greek-cyrillic@main/fonts/NotoSans/hinted/ttf/NotoSans-Bold.ttf',
+        ], '/tmp/chips-dejavu-bold.ttf'),
+        loadOne(prev.symFont, null, [
+          'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf',
+          'https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf',
+        ], '/tmp/chips-noto-symbols2.ttf'),
       ]);
-      return { bold: bold || regular, regular: regular || bold };
+
+      const result = {
+        bold: bold || regular,
+        regular: regular || bold,
+        boldExt: boldExt || regularExt,
+        regularExt: regularExt || boldExt,
+        uniBold,
+        symFont,
+      };
+      _fontsCache = result;
+      _fontsRetryAfter = (result.bold && result.uniBold && result.symFont) ? 0 : Date.now() + 60_000;
+      return result;
     } catch {
-      return { bold: null, regular: null };
+      return _fontsCache || { bold: null, regular: null, boldExt: null, regularExt: null, uniBold: null, symFont: null };
+    } finally {
+      _fontsInFlight = null;
     }
   })();
-  return _fontsPromise;
+  return _fontsInFlight;
 }
 
 function decodeEntities(str) {
   return str.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+}
+
+function fontHasChar(font, ch) {
+  if (!font || !ch) return false;
+  try {
+    return font.charToGlyphIndex(ch) > 0;
+  } catch {
+    return false;
+  }
+}
+
+function buildGlyphTokens(text, chain) {
+  const tokens = [];
+  for (const rawCh of Array.from(text.normalize('NFC'))) {
+    const cp = rawCh.codePointAt(0);
+    if (INVISIBLE_CHAR_RE.test(rawCh) || (cp >= 0xE0100 && cp <= 0xE01EF)) continue;
+    const ch = /^[\u00A0\u2000-\u200A\u202F\u205F\u3000]$/.test(rawCh) ? ' ' : rawCh;
+
+    let matched = null;
+    for (const f of chain) {
+      if (fontHasChar(f, ch)) { matched = { font: f, ch }; break; }
+    }
+    if (matched) {
+      tokens.push(matched);
+      continue;
+    }
+
+    // Fallback for stylized/aesthetic Unicode letters not present in loaded fonts (never emit .notdef boxes)
+    const mapped = AESTHETIC_CHAR_MAP[ch] || ch.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+    if (mapped && mapped !== ch) {
+      for (const nc of Array.from(mapped)) {
+        if (INVISIBLE_CHAR_RE.test(nc)) continue;
+        for (const f of chain) {
+          if (fontHasChar(f, nc)) { tokens.push({ font: f, ch: nc }); break; }
+        }
+      }
+    }
+  }
+  while (tokens.length && tokens[0].ch === ' ') tokens.shift();
+  while (tokens.length && tokens[tokens.length - 1].ch === ' ') tokens.pop();
+  return tokens;
 }
 
 function applyTypography(svg, fonts) {
@@ -161,16 +284,56 @@ function applyTypography(svg, fonts) {
     const opacity = getAttr('opacity', '');
     const shadow = getAttr('data-shadow', '');
 
-    const font = (weight >= 700 ? fonts.bold : fonts.regular) || fonts.bold || fonts.regular;
-    if (!font) return full;
+    const primary = (weight >= 700 ? fonts.bold : fonts.regular) || fonts.bold || fonts.regular;
+    if (!primary) return full;
 
     const opts = { kerning: true, letterSpacing: ls > 0 ? ls / Math.max(8, size) : 0 };
-    const adv = font.getAdvanceWidth(clean, size, opts);
-    let startX = x;
-    if (anchor === 'middle') startX = x - adv / 2;
-    else if (anchor === 'end') startX = x - adv;
+    const chars = Array.from(clean);
+    const allInPrimary = chars.every((ch) => !INVISIBLE_CHAR_RE.test(ch) && fontHasChar(primary, ch));
 
-    const d = font.getPath(clean, startX, y, size, opts).toPathData(2);
+    let d = '';
+    if (allInPrimary) {
+      const adv = primary.getAdvanceWidth(clean, size, opts);
+      let startX = x;
+      if (anchor === 'middle') startX = x - adv / 2;
+      else if (anchor === 'end') startX = x - adv;
+      d = primary.getPath(clean, startX, y, size, opts).toPathData(2);
+    } else {
+      const extFont = weight >= 700 ? fonts.boldExt : fonts.regularExt;
+      const chain = [primary, extFont, fonts.uniBold, fonts.symFont].filter(Boolean);
+      const tokens = buildGlyphTokens(clean, chain);
+      if (!tokens.length) return '';
+
+      const extraPx = ls > 0 ? (ls / Math.max(8, size)) * size : 0;
+      const advances = tokens.map((tok, idx) => {
+        let w = tok.font.getAdvanceWidth(tok.ch, size);
+        if (idx + 1 < tokens.length) {
+          if (tokens[idx + 1].font === tok.font) {
+            try {
+              const g1 = tok.font.charToGlyph(tok.ch);
+              const g2 = tok.font.charToGlyph(tokens[idx + 1].ch);
+              w += tok.font.getKerningValue(g1, g2) * (size / tok.font.unitsPerEm);
+            } catch {}
+          }
+          w += extraPx;
+        }
+        return w;
+      });
+      const totalAdv = advances.reduce((acc, v) => acc + v, 0);
+      let curX = x;
+      if (anchor === 'middle') curX = x - totalAdv / 2;
+      else if (anchor === 'end') curX = x - totalAdv;
+
+      const pathParts = [];
+      for (let idx = 0; idx < tokens.length; idx++) {
+        const tok = tokens[idx];
+        const part = tok.font.getPath(tok.ch, curX, y, size).toPathData(2);
+        if (part) pathParts.push(part);
+        curX += advances[idx];
+      }
+      d = pathParts.join(' ');
+    }
+
     if (!d) return '';
     const opAttr = opacity ? ` opacity="${opacity}"` : '';
     const shEl = shadow ? `<path d="${d}" transform="translate(0,1.6)" fill="#000000" opacity="0.48"/>` : '';
@@ -1087,7 +1250,7 @@ function buildBoardGifFrames(data) {
       return `
         <rect x="26" y="${y}" width="${W - 52}" height="48" rx="13" fill="${rowFill}" stroke="${rowStroke}" stroke-width="${isSelected || i === 0 ? 2.2 : 1.3}"/>
         ${i === 0 ? crown3D(58, y + 24 + crownBob, 0.56) : `<text x="58" y="${y + 30}" text-anchor="middle" fill="${rankCol}" font-size="16" font-weight="800">#${i + 1}</text>`}
-        <text x="96" y="${y + 30}" fill="#fff8eb" font-size="16" font-weight="800">${esc(r.name.slice(0, 18))}${esc(tagStr)}</text>
+        <text x="96" y="${y + 30}" fill="#fff8eb" font-size="16" font-weight="800">${esc(clipChars(r.name, 18))}${esc(tagStr)}</text>
         <text x="${W - 42}" y="${y + 30}" text-anchor="end" fill="#ffe066" font-size="16.5" font-weight="800">${num(r.total)} CHEESE CHIPS</text>
       `;
     }).join('');
@@ -1100,7 +1263,7 @@ function buildBoardGifFrames(data) {
         <line x1="26" y1="${py - 8}" x2="${W - 26}" y2="${py - 8}" stroke="#ffb703" stroke-opacity="0.35" stroke-dasharray="5 5"/>
         <rect x="26" y="${py}" width="${W - 52}" height="48" rx="13" fill="#2b2013" stroke="#38bdf8" stroke-width="2.2"/>
         <text x="58" y="${py + 30}" text-anchor="middle" fill="#38bdf8" font-size="16" font-weight="800">#${selectedIdx + 1}</text>
-        <text x="96" y="${py + 30}" fill="#fff8eb" font-size="16" font-weight="800">${esc(sel.name.slice(0, 18))}  [RANK #${selectedIdx + 1} OF ${leaders.length}]</text>
+        <text x="96" y="${py + 30}" fill="#fff8eb" font-size="16" font-weight="800">${esc(clipChars(sel.name, 18))}  [RANK #${selectedIdx + 1} OF ${leaders.length}]</text>
         <text x="${W - 42}" y="${py + 30}" text-anchor="end" fill="#ffe066" font-size="16.5" font-weight="800">${num(sel.total)} CHEESE CHIPS</text>
       `;
     }
@@ -1128,7 +1291,7 @@ function buildWalletGifFrames(data) {
   const isCrown = Boolean(crown.holder_id && u.user_id && crown.holder_id === u.user_id);
   const isStinky = Boolean(u.stinky_until && new Date(u.stinky_until).getTime() > Date.now());
   const burrow = BURROWS[Math.min(BURROWS.length - 1, Number(u.burrow_level || 0))];
-  const displayName = (data.name || u.username || 'member').slice(0, 18);
+  const displayName = clipChars(data.name || u.username || 'member', 18);
 
   const hr = Math.floor(Date.now() / 3600000);
   const portfolio = u.portfolio && typeof u.portfolio === 'object' ? u.portfolio : {};
@@ -1151,7 +1314,7 @@ function buildWalletGifFrames(data) {
        <rect x="27" y="57" width="76" height="76" rx="20" fill="url(#gGold)"/>
        <image href="${data.avatarUri}" xlink:href="${data.avatarUri}" x="30" y="60" width="70" height="70" clip-path="url(#avSq)" preserveAspectRatio="xMidYMid slice"/>`
     : `<rect x="28" y="58" width="74" height="74" rx="19" fill="${cardBg}" stroke="url(#gGold)" stroke-width="3"/>
-       <text x="65" y="106" text-anchor="middle" fill="${ink}" font-size="30" font-weight="800">${esc(displayName.charAt(0).toUpperCase())}</text>`;
+       <text x="65" y="106" text-anchor="middle" fill="${ink}" font-size="30" font-weight="800">${esc(firstRenderableInitial(displayName))}</text>`;
 
   const badges = [];
   if (isCrown) badges.push({ text: 'CROWN', bg: '#ffb703', fg: '#1c1004' });
@@ -1216,7 +1379,7 @@ function buildWalletGifFrames(data) {
 function buildInvFrames(sp) {
   const W = 660, H = 258;
   const tab = (sp.get('tab') || 'items').toLowerCase();
-  const name = (sp.get('n') || 'member').slice(0, 18);
+  const name = clipChars(sp.get('n') || 'member', 18);
   const dark = sp.get('dark') === '1';
   const fwrap = (tag, accent, body, f) => (dark ? foilDarkFrame(W, H, tag, accent, body, f, 8) : foilBrightFrame(W, H, tag, accent, body, f, 8));
   const ink = dark ? '#fff8eb' : '#1a1006';
@@ -1537,7 +1700,7 @@ function buildDuelSvg(sp) {
   const opened = (sp.get('o') || '').split(',').filter(Boolean).map(Number);
   const trap = Number(sp.get('tr') ?? -1);
   const pot = Number(sp.get('pot') || 200);
-  const turn = (sp.get('tn') || 'player').slice(0, 16);
+  const turn = clipChars(sp.get('tn') || 'player', 16);
   const done = sp.get('done') === '1';
   const accent = done ? '#34d399' : '#ffb703';
   const boxes = [0, 1, 2, 3, 4, 5].map((i) => {
@@ -1559,7 +1722,7 @@ function buildDuelSvg(sp) {
 function buildSquadFrames(sp) {
   const W = 660, H = 270;
   const mode = sp.get('m') || 'exp';
-  const p1 = (sp.get('n1') || 'Squad').slice(0, 16), p2 = (sp.get('n2') || 'Rival').slice(0, 16);
+  const p1 = clipChars(sp.get('n1') || 'Squad', 16), p2 = clipChars(sp.get('n2') || 'Rival', 16);
   const r1 = Number(sp.get('r1') || 100), r2 = Number(sp.get('r2') || 80);
   const pay = Number(sp.get('pay') || 0);
   const won = r1 >= r2;
@@ -1604,7 +1767,7 @@ function buildAchCardFrames(sp) {
   const W = 660, H = 216;
   const name = (sp.get('n') || 'Achievement').slice(0, 26);
   const desc = (sp.get('d') || '').slice(0, 48);
-  const user = (sp.get('u') || 'member').slice(0, 20);
+  const user = clipChars(sp.get('u') || 'member', 20);
   const secret = sp.get('sec') === '1';
   const accent = secret ? '#c084fc' : '#34d399';
   const frames = [];
@@ -1652,7 +1815,7 @@ function buildPassCardFrames(sp) {
 
 function buildSquadViewFrames(sp) {
   const W = 660, H = 258;
-  const owner = (sp.get('n') || 'member').slice(0, 18);
+  const owner = clipChars(sp.get('n') || 'member', 18);
   const totalPwr = Number(sp.get('pwr') || 0);
   const slots = [0, 1, 2].map((i) => {
     const raw = sp.get(`s${i}`) || '';
@@ -1690,7 +1853,7 @@ function buildLastCardFrames(sp) {
   const waiting = sp.get('w') === '1';
   const name = (sp.get('n') || 'Wild Rodent').slice(0, 22);
   const tier = (sp.get('t') || 'common').toUpperCase();
-  const by = (sp.get('by') || 'member').slice(0, 18);
+  const by = clipChars(sp.get('by') || 'member', 18);
   const ms = sp.get('ms') || '-';
   const ago = sp.get('ago') || 'just now';
   const win = sp.get('win') || '12-15M';
@@ -1876,7 +2039,7 @@ function buildRankingsGifFrames(data) {
       return `
         <rect x="26" y="${y}" width="${W - 52}" height="48" rx="13" fill="${rowFill}" stroke="${rowStroke}" stroke-width="${isSelected || i === 0 ? 2.2 : 1.3}"/>
         ${i === 0 ? crown3D(58, y + 24 + crownBob, 0.56) : `<text x="58" y="${y + 30}" text-anchor="middle" fill="${rankCol}" font-size="16" font-weight="800">#${i + 1}</text>`}
-        <text x="96" y="${y + 30}" fill="#fff8eb" font-size="16" font-weight="800">${esc(r.name.slice(0, 19))}${esc(tagStr)}</text>
+        <text x="96" y="${y + 30}" fill="#fff8eb" font-size="16" font-weight="800">${esc(clipChars(r.name, 19))}${esc(tagStr)}</text>
         <text x="${W - 42}" y="${y + 30}" text-anchor="end" fill="${meta.accent}" font-size="16.5" font-weight="800">${esc(r.valText)}</text>
       `;
     }).join('');
@@ -1889,7 +2052,7 @@ function buildRankingsGifFrames(data) {
         <line x1="26" y1="${py - 8}" x2="${W - 26}" y2="${py - 8}" stroke="${meta.accent}" stroke-opacity="0.35" stroke-dasharray="5 5"/>
         <rect x="26" y="${py}" width="${W - 52}" height="48" rx="13" fill="#2b2013" stroke="#38bdf8" stroke-width="2.2"/>
         <text x="58" y="${py + 30}" text-anchor="middle" fill="#38bdf8" font-size="16" font-weight="800">#${selectedIdx + 1}</text>
-        <text x="96" y="${py + 30}" fill="#fff8eb" font-size="16" font-weight="800">${esc(sel.name.slice(0, 18))}  [RANK #${selectedIdx + 1} OF ${rowsAll.length}]</text>
+        <text x="96" y="${py + 30}" fill="#fff8eb" font-size="16" font-weight="800">${esc(clipChars(sel.name, 18))}  [RANK #${selectedIdx + 1} OF ${rowsAll.length}]</text>
         <text x="${W - 42}" y="${py + 30}" text-anchor="end" fill="${meta.accent}" font-size="16.5" font-weight="800">${esc(sel.valText)}</text>
       `;
     }
@@ -2239,7 +2402,7 @@ function buildPodiumSvg(sp) {
   const title = (sp.get('t') || 'CONTEST RESULTS').slice(0, 32);
   const parseSlot = (raw) => {
     const [nm = '', sc = ''] = String(raw || '').split('|');
-    return { name: nm.slice(0, 15), score: sc.slice(0, 14) };
+    return { name: clipChars(nm, 15), score: clipChars(sc, 14) };
   };
   const p1 = parseSlot(sp.get('p1'));
   const p2 = parseSlot(sp.get('p2'));
@@ -2264,7 +2427,7 @@ function buildPodiumSvg(sp) {
 function buildStampCardSvg(sp) {
   const W = 680, H = 264;
   const title = (sp.get('t') || 'FESTIVAL PASS').slice(0, 28);
-  const uname = (sp.get('u') || 'MEMBER').slice(0, 18);
+  const uname = clipChars(sp.get('u') || 'MEMBER', 18);
   const count = Math.max(0, Number(sp.get('c') || 0));
   const needed = Math.max(1, Math.min(10, Number(sp.get('n') || 3)));
   const done = count >= needed;
